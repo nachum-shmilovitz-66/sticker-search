@@ -24,6 +24,8 @@ class KeyView(ctx: Context, private val pal: KeyboardPalette) : View(ctx) {
     var subLabel: String? = null          // small text, e.g. the language on the space bar
     var hint: String? = null              // tiny top-right digit; long-press types it
     var pill = false                      // fully rounded ends, like Gboard's ?123 and enter keys
+    var haptics = true                    // vibrate on press (Settings)
+    var onPress: (() -> Unit)? = null     // e.g. the key-press sound
     var role: Role = Role.LETTER
         set(v) { field = v; invalidate() }
     var repeat = false
@@ -86,7 +88,8 @@ class KeyView(ctx: Context, private val pal: KeyboardPalette) : View(ctx) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = true; longFired = false; invalidate()
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onPress?.invoke()
                 if (repeat) { onKey?.invoke(); postDelayed(repeater, 400) }
                 else if (onLong != null) postDelayed(longPress, 450)
             }

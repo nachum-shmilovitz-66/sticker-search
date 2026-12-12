@@ -40,6 +40,10 @@ class StickerKeyboardService : InputMethodService() {
     private var lastLetters = Layout.HE
     private var shift = false
     private var keysVisible = true
+    private lateinit var prefs: KeyboardPrefs
+    private var builtVersion = -1
+    private var landscape = false
+    private var tablet = false
 
     private lateinit var pal: KeyboardPalette
     private lateinit var queryView: TextView
@@ -58,7 +62,12 @@ class StickerKeyboardService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         pal = KeyboardPalette.from(this)
-        lastLetters = if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_HEBREW, true)) Layout.HE else Layout.EN
+        prefs = KeyboardPrefs(this)
+        builtVersion = prefs.version
+        landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        tablet = resources.configuration.smallestScreenWidthDp >= 600
+        keysVisible = true
+        lastLetters = if (prefs.hebrew) Layout.HE else Layout.EN
         layout = lastLetters
 
         val root = LinearLayout(this).apply {
@@ -92,7 +101,7 @@ class StickerKeyboardService : InputMethodService() {
         root.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
 
         // ---- results ----
-        val thumb = dp(74)
+        val thumb = thumbPx
         adapter = StickerAdapter(this, thumb)
         val grid = GridView(this).apply {
             columnWidth = thumb
@@ -145,10 +154,13 @@ class StickerKeyboardService : InputMethodService() {
         if (info.packageName !in WHATSAPP_APPS) {
             android.os.Handler(mainLooper).post {
                 toast("Sticker Search works only in WhatsApp")
-                backToPreviousKeyboard()
+                // Previous keyboard, else the next one, else let the user pick.
+                if (!switchToPreviousInputMethod() && !switchToNextInputMethod(false)) imm().showInputMethodPicker()
             }
             return
         }
+        // Settings changed since this view was built: build it again with the new sizes.
+        if (::prefs.isInitialized && prefs.version != builtVersion) setInputView(onCreateInputView())
         if (!restarting) {
             query.clear()
             if (::keys.isInitialized && !keysVisible) setKeysVisible(true)
@@ -160,17 +172,39 @@ class StickerKeyboardService : InputMethodService() {
     // ---- keys ----
 
     // Gboard's proportions: 38 dp keys, rows 46 dp apart, 5 rows with the number row.
-    private val keyH get() = dp(38)
-    private val rowGap get() = dp(4)
-    private val keysHeight get() = 5 * (keyH + 2 * rowGap) + dp(4)
-    private fun resultsHeight() = dp(74) * 2 + dp(14) + if (keysVisible) 0 else keysHeight
+    // Gboard's proportions at the default size: 38 dp keys, rows 46 dp apart. Settings make the
+    // keys and stickers smaller or larger; landscape uses shorter keys and one row of stickers.
+    private val keyH: Int get() {
+        var h = when (prefs.keyHeight) { KeyboardPrefs.Size.SMALL -> 34; KeyboardPrefs.Size.MEDIUM -> 38; KeyboardPrefs.Size.LARGE -> 44 }
+        if (landscape) h -= 6
+        if (tablet) h += 6
+        return dp(maxOf(h, 28))
+    }
+    private val rowGap get() = dp(if (landscape) 3 else 4)
+    private val letterRows get() = if (prefs.numberRow) 5 else 4
+    private val keysHeight get() = letterRows * (keyH + 2 * rowGap) + dp(4)
+    private val thumbPx: Int get() {
+        val t = when (prefs.stickerSize) { KeyboardPrefs.Size.SMALL -> 60; KeyboardPrefs.Size.MEDIUM -> 74; KeyboardPrefs.Size.LARGE -> 90 }
+        return dp(if (tablet) t + 16 else t)
+    }
+    private val resultRows get() = if (landscape) 1 else 2
+    private fun resultsHeight() = thumbPx * resultRows + dp(14) + if (keysVisible) 0 else keysHeight
+
+    /** A key with the haptics and sound from Settings. */
+    private fun newKey() = KeyView(this, pal).apply {
+        haptics = prefs.vibrate
+        if (prefs.sound) onPress = { (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, -1f) }
+    }
+
+    // Landscape: keep the chat visible instead of Android's full-screen text box.
+    override fun onEvaluateFullscreenMode() = false
 
     private fun buildKeys() {
         keys.removeAllViews()
         val rows = when (layout) { Layout.EN -> enRows; Layout.HE -> heRows; Layout.SYMBOLS -> symRows }
 
         // Number row, as in Gboard with "Number row" on. The ?123 layer starts with digits already.
-        if (layout != Layout.SYMBOLS) keys.addView(row { digits.forEach { add(letterKey(it), 1f) } })
+        if (layout != Layout.SYMBOLS && prefs.numberRow) keys.addView(row { digits.forEach { add(letterKey(it), 1f) } })
         keys.addView(row { rows[0].forEach { add(letterKey(it), 1f) } })
         // Row 2: English is indented half a key.
         keys.addView(row {
@@ -195,7 +229,7 @@ class StickerKeyboardService : InputMethodService() {
             }.apply { pill = true }, 1.5f)
             add(fnKey(label = ",") { type(",") }, 1f)
             add(fnKey(icon = R.drawable.ic_language) { toggleLanguage() }.apply { onLong = { backToPreviousKeyboard() } }, 1f)
-            add(KeyView(this@StickerKeyboardService, pal).apply {
+            add(newKey().apply {
                 role = KeyView.Role.SPACE
                 subLabel = if (lastLetters == Layout.HE) "עברית" else "English"
                 contentDescription = "Space. Hold to choose a keyboard"
@@ -203,7 +237,7 @@ class StickerKeyboardService : InputMethodService() {
                 onLong = { imm().showInputMethodPicker() }
             }, 4f)
             add(fnKey(label = ".") { type(".") }, 1f)
-            add(KeyView(this@StickerKeyboardService, pal).apply {
+            add(newKey().apply {
                 role = KeyView.Role.FUNCTION
                 pill = true
                 icon = getDrawable(R.drawable.ic_keyboard_hide)
@@ -227,14 +261,14 @@ class StickerKeyboardService : InputMethodService() {
         return r
     }
 
-    private fun letterKey(c: Char) = KeyView(this, pal).apply {
+    private fun letterKey(c: Char) = newKey().apply {
         val s = if (shift && layout == Layout.EN) c.uppercaseChar().toString() else c.toString()
         label = s
         contentDescription = s
         onKey = { type(s); if (shift) { shift = false; buildKeys() } }
     }
 
-    private fun fnKey(label: String? = null, icon: Int? = null, onClick: () -> Unit) = KeyView(this, pal).apply {
+    private fun fnKey(label: String? = null, icon: Int? = null, onClick: () -> Unit) = newKey().apply {
         role = KeyView.Role.FUNCTION
         this.label = label
         if (icon != null) this.icon = getDrawable(icon)
@@ -277,7 +311,7 @@ class StickerKeyboardService : InputMethodService() {
         lastLetters = if (lastLetters == Layout.HE) Layout.EN else Layout.HE
         layout = lastLetters
         shift = false
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_HEBREW, lastLetters == Layout.HE).apply()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_HEBREW, lastLetters == Layout.HE).apply() // not a settings change: no rebuild
         buildKeys()
         refresh()
     }
@@ -316,6 +350,7 @@ class StickerKeyboardService : InputMethodService() {
      * treat the image as a sticker rather than a photo. Other apps get plain image/webp.
      */
     private fun send(s: Sticker) {
+        if (currentInputEditorInfo?.packageName !in WHATSAPP_APPS) return // WhatsApp only, even mid-switch
         val ic: InputConnection = currentInputConnection ?: return
         val types = currentInputEditorInfo?.contentMimeTypes ?: emptyArray()
         val mime = when {
@@ -330,7 +365,7 @@ class StickerKeyboardService : InputMethodService() {
         }
         val info = InputContentInfo(
             StickerStore.uri(s),
-            ClipDescription(s.description.ifBlank { "sticker" }, arrayOf(mime)),
+            ClipDescription("sticker", arrayOf(mime)), // not the description: that stays private
             null,
         )
         val ok = ic.commitContent(info, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)

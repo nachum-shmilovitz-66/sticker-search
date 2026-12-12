@@ -1,0 +1,36 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --console=plain
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --console=plain
+      - name: Test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: app/build/test-results/testDebugUnitTest/
+      # A debug APK for trying a build. Releases are signed on the owner's Mac with the release
+      # key, which never leaves it, and attached to GitHub releases from there.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticker-search-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk

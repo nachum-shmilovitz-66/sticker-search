@@ -1,0 +1,77 @@
+package com.stickersearch
+
+import android.content.Context
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class DescriberTest {
+    private fun reply(vararg texts: String) = JSONObject().put(
+        "candidates", JSONArray().put(
+            JSONObject().put("content", JSONObject().put("parts", JSONArray().apply { texts.forEach { put(JSONObject().put("text", it)) } }))
+        )
+    ).toString()
+
+    @Test fun parsesReply() =
+        assertEquals("בוקר טוב · good morning", Describer.parseReply(reply("בוקר טוב · good morning")))
+
+    @Test fun joinsParts() =
+        assertEquals("שלום · hello", Describer.parseReply(reply("שלום · ", "hello")))
+
+    @Test fun noCandidatesIsNull() {
+        assertNull(Describer.parseReply("{}"))
+        assertNull(Describer.parseReply("""{"candidates":[]}"""))
+        assertNull(Describer.parseReply(reply("   ")))
+    }
+
+    @Test fun cleanKeepsFirstLineAndStripsWrapping() {
+        assertEquals("a · b", Describer.clean("\n  \"a · b\"  \nsecond line"))
+        assertEquals("a · b", Describer.clean("```a · b```"))
+        assertEquals("a · b", Describer.clean("**a   ·   b**"))
+        assertEquals("x y", Describer.clean("x\t y"))
+        assertNull(Describer.clean("\"\""))
+    }
+
+    @Test fun parsesErrorMessage() {
+        assertEquals("API key not valid", Describer.parseError("""{"error":{"code":400,"message":"API key not valid"}}"""))
+        assertEquals("No details", Describer.parseError("<html>"))
+        assertEquals("No details", Describer.parseError(null))
+    }
+
+    @Test fun requestCarriesPromptAndImage() {
+        val png = byteArrayOf(1, 2, 3, 4)
+        val body = Describer.requestBody(png)
+        val parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        assertTrue(parts.getJSONObject(0).getString("text").contains("Hebrew"))
+        val inline = parts.getJSONObject(1).getJSONObject("inline_data")
+        assertEquals("image/png", inline.getString("mime_type"))
+        assertEquals(png.toList(), Base64.decode(inline.getString("data"), Base64.DEFAULT).toList())
+        assertTrue("the key never goes in the body", !body.toString().contains("key"))
+    }
+
+    @Test fun settingsKeyAndModel() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(Describer.DEFAULT_MODEL, Describer.model(ctx))
+        Describer.setApiKey(ctx, "  abc  ")
+        assertEquals("abc", Describer.apiKey(ctx))
+        Describer.setModel(ctx, "gemini-x ")
+        assertEquals("gemini-x", Describer.model(ctx))
+        Describer.setModel(ctx, " ")
+        assertEquals(Describer.DEFAULT_MODEL, Describer.model(ctx))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun describeWithoutKeyFails() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        Describer.setApiKey(ctx, "")
+        Describer.describe(ctx, android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
+    }
+}

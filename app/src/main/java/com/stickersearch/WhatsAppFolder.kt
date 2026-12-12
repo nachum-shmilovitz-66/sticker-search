@@ -42,9 +42,6 @@ object WhatsAppFolder {
     fun list(ctx: Context, tree: Uri): List<Entry> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val out = ArrayList<Entry>()
-        val day = 24L * 60 * 60 * 1000
-        val fmt = SimpleDateFormat("yyyyMMdd", Locale.ROOT)
-        val stk = Regex("^STK-(\\d{8})-")
         ctx.contentResolver.query(
             children,
             arrayOf(
@@ -61,13 +58,28 @@ object WhatsAppFolder {
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
                 if (!name.endsWith(".webp", true) && !mime.startsWith("image/")) continue
                 val modified = c.getLong(3)
-                val arrived = stk.find(name)?.groupValues?.get(1)?.let { runCatching { fmt.parse(it)?.time }.getOrNull() }
-                val reused = arrived != null && modified - arrived >= 2 * day
-                out.add(Entry(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, modified, reused))
+                out.add(Entry(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, modified, isReused(name, modified)))
             }
         }
         out.sortByDescending { it.modified }
         return out
+    }
+
+    private val stk = Regex("^STK-(\\d{8})-")
+    private const val DAY = 24L * 60 * 60 * 1000
+
+    /** The day WhatsApp received the sticker, from its file name (STK-yyyyMMdd-…), or null. */
+    fun arrivedAt(name: String): Long? {
+        val d = stk.find(name)?.groupValues?.get(1) ?: return null
+        return runCatching {
+            SimpleDateFormat("yyyyMMdd", Locale.ROOT).apply { isLenient = false }.parse(d)?.time
+        }.getOrNull()
+    }
+
+    /** Used again: WhatsApp touched the file at least 2 days after it arrived. */
+    fun isReused(name: String, modified: Long): Boolean {
+        val arrived = arrivedAt(name) ?: return false
+        return modified - arrived >= 2 * DAY
     }
 
     /** When the last sync happened; before the first one, when the library was last added to. */

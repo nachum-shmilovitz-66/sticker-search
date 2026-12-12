@@ -1,0 +1,104 @@
+package com.stickersearch
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Writes sticker descriptions with Google Gemini (free tier, the user's own API key from
+ * aistudio.google.com). Only the sticker image is sent, and only when the user asks.
+ */
+object Describer {
+    const val DEFAULT_MODEL = "gemini-flash-latest"
+    private const val KEY_API = "gemini_api_key"
+    private const val KEY_MODEL = "gemini_model"
+    private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+
+    val PROMPT = """
+        This is a WhatsApp sticker. Write one line that helps find it by search, in this exact format:
+        Hebrew words, comma separated · English words, comma separated
+        On each side: first the caption text exactly as written on the sticker (if any), then its
+        meaning or mood, then situations where someone would send it, then a few words on what the
+        image shows (person or character, clothing, objects). 8 to 20 words per side. If the caption
+        is Hebrew slang or a known Israeli TV or movie quote, keep it as written and add its meaning.
+        Reply with the line only.
+    """.trimIndent()
+
+    class ApiException(val code: Int, message: String) : IOException(message)
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(StickerKeyboardService.PREFS, Context.MODE_PRIVATE)
+
+    fun apiKey(ctx: Context): String = prefs(ctx).getString(KEY_API, "").orEmpty()
+    fun setApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString(KEY_API, key.trim()).apply()
+    fun model(ctx: Context): String = prefs(ctx).getString(KEY_MODEL, null)?.ifBlank { null } ?: DEFAULT_MODEL
+    fun setModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_MODEL, model.trim()).apply()
+
+    /** The JSON body for one image. */
+    fun requestBody(png: ByteArray): JSONObject = JSONObject().put(
+        "contents", JSONArray().put(
+            JSONObject().put(
+                "parts", JSONArray()
+                    .put(JSONObject().put("text", PROMPT))
+                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", Base64.encodeToString(png, Base64.NO_WRAP))))
+            )
+        )
+    ).put("generationConfig", JSONObject().put("temperature", 0.2))
+
+    /** The description from Gemini's reply, or null if it has none. */
+    fun parseReply(body: String): String? {
+        val parts = JSONObject(body).optJSONArray("candidates")?.optJSONObject(0)
+            ?.optJSONObject("content")?.optJSONArray("parts") ?: return null
+        val text = (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }
+        return clean(text)
+    }
+
+    /** One line, no quotes or markdown around it; null when nothing usable is left. */
+    fun clean(text: String): String? {
+        val line = text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        val t = line.trim('`', '"', '\'', '*', ' ').replace(Regex("\\s+"), " ")
+        return t.ifBlank { null }
+    }
+
+    /** The error message in a Gemini error reply, for showing to the user. */
+    fun parseError(body: String?): String =
+        runCatching { JSONObject(body ?: "").getJSONObject("error").getString("message") }.getOrNull() ?: "No details"
+
+    fun validModel(m: String) = Regex("^[A-Za-z0-9.-]{1,64}$").matches(m)
+
+    private fun readCapped(input: java.io.InputStream): String? =
+        input.use { Backup.readLimited(it, 1024L * 1024)?.toString(Charsets.UTF_8) }
+
+    /** Describes one sticker image. Blocking; call off the main thread. */
+    fun describe(ctx: Context, image: Bitmap): String {
+        val key = apiKey(ctx)
+        require(key.isNotEmpty()) { "No Gemini API key in Settings" }
+        val png = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val model = model(ctx)
+        require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
+        val conn = URL(ENDPOINT.format(model)).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.instanceFollowRedirects = false // the key header must never follow a redirect elsewhere
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 60_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("x-goog-api-key", key) // a header, so the key never appears in a URL
+            conn.outputStream.use { it.write(requestBody(png).toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw ApiException(code, parseError(conn.errorStream?.let { readCapped(it) }))
+            }
+            val body = readCapped(conn.inputStream) ?: throw IOException("Reply too big")
+            return parseReply(body) ?: throw IOException("Gemini sent no description")
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

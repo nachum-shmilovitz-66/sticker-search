@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only for "Describe with Gemini", and only when the user taps it with their own key. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- To check that WhatsApp is installed (Android 11+ hides other apps otherwise). -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_launcher"
         android:label="Sticker Search"
         android:theme="@style/AppTheme">
@@ -29,6 +41,11 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- Keyboard settings, Gemini key, backup and description files. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
 
         <!-- Pick stickers from WhatsApp's sticker folder, most recently used first. -->
         <activity

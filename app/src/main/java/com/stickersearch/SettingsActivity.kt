@@ -1,0 +1,263 @@
+package com.stickersearch
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.stickersearch.ui.StickerTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/** Keyboard settings, the online describer, library files, and diagnostics. */
+class SettingsActivity : ComponentActivity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private var message by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent { StickerTheme { Screen() } }
+    }
+
+    /** Runs file work off the main thread and reports the outcome in a snackbar. */
+    private fun run(work: () -> String) {
+        worker.execute {
+            val msg = try { work() } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+            runOnUiThread { message = msg }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Screen() {
+        val prefs = remember { KeyboardPrefs(this) }
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
+        var pendingDescriptions by remember { mutableStateOf<Map<String, String>?>(null) }
+        val stamp = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()) }
+
+        val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Backed up ${Backup.write(this, it)} stickers" } }
+        }
+        val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run {
+                val r = contentResolver.openInputStream(uri)!!.use { Backup.restore(this, it) }
+                buildString {
+                    append("Restored: ${r.added} added, ${r.merged} already there")
+                    if (r.missing > 0) append(", ${r.missing} not in WhatsApp's folder")
+                }
+            }
+        }
+        val exportTodo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeUndescribed(this, it)} stickers without a description" } }
+        }
+        val exportDesc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it)} descriptions" } }
+        }
+        val importDesc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            worker.execute {
+                val map = runCatching { contentResolver.openInputStream(uri)!!.use { Backup.readDescriptions(it) } }
+                runOnUiThread {
+                    map.onSuccess { pendingDescriptions = it }.onFailure { message = "Not a descriptions file: ${it.message}" }
+                }
+            }
+        }
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                    title = { Text("Settings") },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { inner ->
+            Column(Modifier.padding(inner).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)) {
+                Section("Keyboard")
+                var hebrew by remember { mutableStateOf(prefs.hebrew) }
+                Choice("Start in", listOf("עברית", "English"), if (hebrew) 0 else 1) { hebrew = it == 0; prefs.hebrew = hebrew }
+                var keyH by remember { mutableStateOf(prefs.keyHeight) }
+                Choice("Key height", KeyboardPrefs.Size.entries.map { it.label }, keyH.ordinal) { keyH = KeyboardPrefs.Size.entries[it]; prefs.keyHeight = keyH }
+                var stickerSize by remember { mutableStateOf(prefs.stickerSize) }
+                Choice("Sticker size", KeyboardPrefs.Size.entries.map { it.label }, stickerSize.ordinal) { stickerSize = KeyboardPrefs.Size.entries[it]; prefs.stickerSize = stickerSize }
+                var numberRow by remember { mutableStateOf(prefs.numberRow) }
+                Toggle("Number row", "1–0 above the letters", numberRow) { numberRow = it; prefs.numberRow = it }
+                var vibrate by remember { mutableStateOf(prefs.vibrate) }
+                Toggle("Vibrate on key press", null, vibrate) { vibrate = it; prefs.vibrate = it }
+                var sound by remember { mutableStateOf(prefs.sound) }
+                Toggle("Sound on key press", null, sound) { sound = it; prefs.sound = it }
+
+                Divider()
+                Section("Describe with Gemini")
+                Text(
+                    "Writes descriptions for you with Google Gemini's free tier. Create a free API key at " +
+                        "aistudio.google.com and paste it here. When you tap Describe, each sticker image is sent to Google; " +
+                        "nothing else is sent, and nothing at all without a key.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                var key by remember { mutableStateOf(Describer.apiKey(this@SettingsActivity)) }
+                var showKey by remember { mutableStateOf(false) }
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it.trim(); Describer.setApiKey(this@SettingsActivity, key) },
+                    label = { Text("Gemini API key") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                var model by remember { mutableStateOf(Describer.model(this@SettingsActivity)) }
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; Describer.setModel(this@SettingsActivity, it) },
+                    label = { Text("Model") },
+                    supportingText = { Text("Default: ${Describer.DEFAULT_MODEL}") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) { Text("Get a free key") }
+                }
+
+                Divider()
+                Section("Library")
+                Action("Back up", "Save your stickers and descriptions to one file") { backup.launch("sticker-search-$stamp.zip") }
+                Action("Restore from backup", "Adds stickers from a backup; keeps what's already here") { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+                Action("Export stickers without a description", "Their images and an empty descriptions.json, to describe on a computer") { exportTodo.launch("stickers-to-describe-$stamp.zip") }
+                Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
+                Action("Import descriptions", "From a descriptions JSON file, matched by file name") { importDesc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+
+                Divider()
+                Section("Diagnostics")
+                Text(
+                    "Last chat box: " + (prefs.lastTarget ?: "none yet"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        pendingDescriptions?.let { map ->
+            AlertDialog(
+                onDismissRequest = { pendingDescriptions = null },
+                title = { Text("Import ${map.size} descriptions") },
+                text = { Text("Fill in only stickers without a description, or also replace descriptions you already have?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingDescriptions = null
+                        run { "Replaced or added ${StickerStore.applyDescriptions(this, map, replace = true)} descriptions" }
+                    }) { Text("Replace too") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingDescriptions = null
+                        run { "Added ${StickerStore.applyDescriptions(this, map, replace = false)} descriptions" }
+                    }) { Text("Only empty") }
+                },
+            )
+        }
+    }
+
+    @Composable
+    private fun Section(title: String) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+    }
+
+    @Composable
+    private fun Divider() = HorizontalDivider(Modifier.padding(top = 16.dp))
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Choice(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, label ->
+                    SegmentedButton(selected = i == selected, onClick = { onSelect(i) }, shape = SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Toggle(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = subtitle?.let { { Text(it) } },
+            trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable { onChange(!checked) },
+        )
+    }
+
+    @Composable
+    private fun Action(title: String, subtitle: String, onClick: () -> Unit) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = { Text(subtitle) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable(onClick = onClick),
+        )
+    }
+}

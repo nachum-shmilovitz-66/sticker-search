@@ -21,12 +21,13 @@ import kotlin.math.roundToInt
 object Images {
     private const val SIZE = 512
     private const val MAX_STATIC_BYTES = 100_000
+    private const val MAX_ANIMATED_BYTES = 1024 * 1024
 
     class Converted(val bytes: ByteArray, val animated: Boolean, val ext: String)
 
     /** Animated WebP: RIFF....WEBPVP8X with the animation flag set. */
     fun isAnimatedWebp(b: ByteArray): Boolean =
-        b.size > 21 &&
+        b.size >= 30 &&
             String(b, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(b, 8, 4, Charsets.US_ASCII) == "WEBP" &&
             String(b, 12, 4, Charsets.US_ASCII) == "VP8X" &&
@@ -41,7 +42,12 @@ object Images {
      * already fits is kept byte-for-byte. Anything else is decoded, fitted and re-encoded.
      */
     fun toSticker(src: ByteArray): Converted? {
-        if (isAnimatedWebp(src)) return Converted(src, true, "webp")
+        if (isAnimatedWebp(src)) {
+            // Kept byte for byte, so check it is a sticker-sized animation (WhatsApp: 512x512, ≤ 500 KB).
+            val w = 1 + ((src[24].toInt() and 0xFF) or ((src[25].toInt() and 0xFF) shl 8) or ((src[26].toInt() and 0xFF) shl 16))
+            val h = 1 + ((src[27].toInt() and 0xFF) or ((src[28].toInt() and 0xFF) shl 8) or ((src[29].toInt() and 0xFF) shl 16))
+            return if (w <= SIZE && h <= SIZE && src.size <= MAX_ANIMATED_BYTES) Converted(src, true, "webp") else null
+        }
         if (isWebp(src) && src.size <= MAX_STATIC_BYTES) {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(src, 0, src.size, o)

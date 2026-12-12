@@ -1,0 +1,175 @@
+package com.stickersearch
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class StickerStoreTest {
+    private lateinit var ctx: Context
+
+    @Before fun setUp() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ctx.filesDir.deleteRecursively(); ctx.filesDir.mkdirs()
+        StickerStore.resetForTests()
+    }
+
+    @After fun tearDown() = StickerStore.resetForTests()
+
+    private fun bytes(tag: String) = "RIFF0000WEBPVP8 $tag".toByteArray()
+    private fun src(name: String) =
+        "content://com.android.externalstorage.documents/tree/primary%3AWA/document/primary%3AWA%2F$name"
+
+    @Test fun addCopiesFileAndRejectsDuplicates() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "hello")
+        assertNotNull(s)
+        assertTrue(File(StickerStore.dir(ctx), s!!.file).isFile)
+        assertNull("same image twice", StickerStore.add(ctx, bytes("a"), false, "webp"))
+        assertEquals(1, StickerStore.all(ctx).size)
+    }
+
+    @Test fun indexSurvivesReload() {
+        val s = StickerStore.add(ctx, bytes("a"), true, "webp", "שלום")!!
+        StickerStore.markUsed(ctx, s.id)
+        StickerStore.resetForTests()
+        val back = StickerStore.get(ctx, s.id)!!
+        assertEquals("שלום", back.description)
+        assertTrue(back.animated)
+        assertEquals(1, back.uses)
+        assertTrue(back.lastUsed > 0)
+    }
+
+    @Test fun setDescriptionTrims() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        StickerStore.setDescription(ctx, s.id, "  hi there \n")
+        assertEquals("hi there", StickerStore.get(ctx, s.id)!!.description)
+    }
+
+    @Test fun deleteRemovesOwnFileButNeverWhatsAppsFile() {
+        val copied = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0001.webp")))
+        val linked = StickerStore.all(ctx).first { it.linked }
+        StickerStore.delete(ctx, copied.id)
+        StickerStore.delete(ctx, linked.id)
+        assertFalse(File(StickerStore.dir(ctx), copied.file).exists())
+        assertTrue(StickerStore.all(ctx).isEmpty())
+    }
+
+    @Test fun searchOrdersByUseThenNewest() {
+        val a = StickerStore.add(ctx, bytes("a"), false, "webp", "cat one")!!
+        Thread.sleep(2)
+        val b = StickerStore.add(ctx, bytes("b"), false, "webp", "cat two")!!
+        StickerStore.add(ctx, bytes("c"), false, "webp", "dog")
+        assertEquals(listOf(b.id, a.id), StickerStore.search(ctx, "cat").map { it.id })
+        StickerStore.markUsed(ctx, a.id)
+        assertEquals(listOf(a.id, b.id), StickerStore.search(ctx, "cat").map { it.id })
+    }
+
+    @Test fun emptySearchListsRecentlyUsedFirst() {
+        val a = StickerStore.add(ctx, bytes("a"), false, "webp", "x")!!
+        StickerStore.add(ctx, bytes("b"), false, "webp", "y")
+        StickerStore.markUsed(ctx, a.id)
+        assertEquals(a.id, StickerStore.search(ctx, "").first().id)
+        assertEquals(2, StickerStore.search(ctx, "  ").size)
+    }
+
+    @Test fun addLinkedDedupesAndUsesReadyDescriptions() {
+        File(ctx.filesDir, "descriptions.json").writeText(JSONObject().put("STK-20250101-WA0001.webp", "ready made").toString())
+        val n = StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0001.webp"), src("STK-20250101-WA0002.webp"), src("STK-20250101-WA0001.webp")))
+        assertEquals(2, n)
+        assertEquals(0, StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0002.webp"))))
+        val one = StickerStore.all(ctx).first { StickerStore.sourceName(it.source) == "STK-20250101-WA0001.webp" }
+        assertEquals("ready made", one.description)
+        assertTrue(one.linked && one.isWebp)
+    }
+
+    @Test fun applyReadyDescriptionsNeverOverwrites() {
+        StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0001.webp"), src("STK-20250101-WA0002.webp")))
+        val first = StickerStore.all(ctx).first()
+        StickerStore.setDescription(ctx, first.id, "mine")
+        File(ctx.filesDir, "descriptions.json").writeText(
+            JSONObject().put("STK-20250101-WA0001.webp", "file").put("STK-20250101-WA0002.webp", "file").toString()
+        )
+        assertEquals(1, StickerStore.applyReadyDescriptions(ctx))
+        assertEquals("mine", StickerStore.get(ctx, first.id)!!.description)
+    }
+
+    @Test fun applyDescriptionsFillOrReplace() {
+        StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0001.webp"), src("STK-20250101-WA0002.webp")))
+        val copied = StickerStore.add(ctx, bytes("a"), false, "webp", "old")!!
+        val ids = StickerStore.all(ctx).associateBy { StickerStore.descriptionKey(it) }
+        StickerStore.setDescription(ctx, ids["STK-20250101-WA0001.webp"]!!.id, "kept")
+        val map = mapOf("STK-20250101-WA0001.webp" to "new1", "STK-20250101-WA0002.webp" to "new2", copied.file to "new3", "nope.webp" to "x")
+
+        assertEquals(1, StickerStore.applyDescriptions(ctx, map, replace = false))
+        assertEquals("kept", StickerStore.get(ctx, ids["STK-20250101-WA0001.webp"]!!.id)!!.description)
+        assertEquals("new2", StickerStore.get(ctx, ids["STK-20250101-WA0002.webp"]!!.id)!!.description)
+
+        assertEquals(2, StickerStore.applyDescriptions(ctx, map, replace = true))
+        assertEquals("new1", StickerStore.get(ctx, ids["STK-20250101-WA0001.webp"]!!.id)!!.description)
+        assertEquals("new3", StickerStore.get(ctx, copied.id)!!.description)
+    }
+
+    @Test fun descriptionKeyAndSourceName() {
+        assertEquals("STK-20250511-WA0040.webp", StickerStore.sourceName(src("STK-20250511-WA0040.webp")))
+        val copied = StickerStore.add(ctx, bytes("a"), false, "png")!!
+        assertEquals(copied.file, StickerStore.descriptionKey(copied))
+        assertFalse(copied.isWebp)
+    }
+
+    @Test fun uriShapes() {
+        val copied = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        assertEquals("content://com.stickersearch.stickers/s/${copied.file}", StickerStore.uri(copied).toString())
+        StickerStore.addLinked(ctx, listOf(src("STK-20250101-WA0001.webp")))
+        val linked = StickerStore.all(ctx).first { it.linked }
+        assertEquals("content://com.stickersearch.stickers/w/${linked.id}.webp", StickerStore.uri(linked).toString())
+    }
+
+    @Test fun unreadableIndexIsKeptAside() {
+        File(ctx.filesDir, "stickers.json").writeText("{ not json")
+        assertTrue(StickerStore.all(ctx).isEmpty())
+        assertTrue(ctx.filesDir.listFiles()!!.any { it.name.startsWith("stickers.broken-") })
+    }
+
+    @Test fun restoreMergesAndRelinks() {
+        val existing = StickerStore.add(ctx, bytes("a"), false, "webp", "")!!
+        val items = listOf(
+            // Same image as the existing one: merged, its empty description filled.
+            StickerStore.Restored(existing.copy(id = "x1", description = "from backup", uses = 5), bytes("a"), ""),
+            // New copied sticker.
+            StickerStore.Restored(Sticker("x2", "x2.webp", "copied", false, 1, 0, 0, ""), bytes("b"), ""),
+            // Linked, found in WhatsApp's folder.
+            StickerStore.Restored(Sticker("x3", "", "linked", false, 1, 0, 0, "", "old-uri"), null, "STK-1.webp"),
+            // Linked, no longer in WhatsApp's folder.
+            StickerStore.Restored(Sticker("x4", "", "gone", false, 1, 0, 0, "", "old-uri-2"), null, "STK-2.webp"),
+        )
+        val r = StickerStore.restore(ctx, items) { name -> if (name == "STK-1.webp") src("STK-1.webp") else null }
+        assertEquals(2, r.added); assertEquals(1, r.merged); assertEquals(1, r.missing)
+        val e = StickerStore.get(ctx, existing.id)!!
+        assertEquals("from backup", e.description); assertEquals(5, e.uses)
+        val linked = StickerStore.all(ctx).first { it.linked }
+        assertEquals(src("STK-1.webp"), linked.source); assertEquals("linked", linked.description)
+        val copied = StickerStore.all(ctx).first { it.description == "copied" }
+        assertTrue(File(StickerStore.dir(ctx), copied.file).isFile)
+        assertTrue("new id, not the backup's", copied.id != "x2")
+    }
+
+    @Test fun restoreNeverWritesOutsideTheStickerFolder() {
+        val evil = Sticker("x", "../../evil.sh", "", false, 1, 0, 0, "")
+        StickerStore.restore(ctx, listOf(StickerStore.Restored(evil, bytes("z"), ""))) { null }
+        val s = StickerStore.all(ctx).single()
+        assertTrue(s.file.matches(Regex("^[A-Za-z0-9-]+\\.(webp|png)$")))
+        assertFalse(File(ctx.filesDir.parentFile, "evil.sh").exists())
+    }
+}

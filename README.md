@@ -17,8 +17,10 @@ keyboard that searches it.
 ## Use
 
 1. Open **Sticker Search**. The "Get started" card walks through it: **Turn on** the keyboard
-   (Android warns that keyboards can read what you type; this app has no internet permission
-   and stores only your stickers), then **Add**.
+   (Android warns that keyboards can read what you type; this keyboard types only into its own
+   search bar, and never stores or sends what you type), then **Add**. A red card
+   appears whenever something Android-side is off (keyboard disabled, WhatsApp folder access
+   lost, WhatsApp missing), with a button to the right screen.
 2. Add stickers (the **Add stickers** button):
    - **Sync with WhatsApp**: shows only stickers received or used in WhatsApp since your last
      sync that aren't in the library yet. Pick some and tap **Add**, or **Mark as seen**.
@@ -29,7 +31,11 @@ keyboard that searches it.
      Sharing images to Sticker Search does the same.
    The first WhatsApp visit asks for the folder
    `Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers`: tap "Use this folder".
-3. Tap a sticker to edit its description. **Save & next** jumps to the next one without one.
+3. Descriptions: tap a sticker to edit it (**Save & next** jumps to the next one without a
+   description), or turn on **Show descriptions** to read and fix them as a list.
+   **Describe** writes them for you with Google Gemini's free tier: create a free API key at
+   aistudio.google.com and paste it in **⋮ → Settings**. Only the sticker images are sent to
+   Google, and only when you tap Describe or "Suggest with Gemini".
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
    to your usual keyboard right away.
@@ -43,17 +49,46 @@ stickers (tap the search bar to bring them back).
 Search: every typed word must appear in the description, in any order, partial words count.
 Hebrew final letters match their regular forms. Most-used stickers come first.
 
+### Settings (⋮ → Settings)
+
+- **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
+- **Describe with Gemini**: your API key and model.
+- **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
+  still need a description (to describe on a computer), export and import descriptions.
+
+## Privacy and security
+
+- The keyboard works only in WhatsApp and WhatsApp Business; anywhere else it switches back.
+  What you type stays in its search bar and is never stored or sent.
+- Sent stickers carry the label "sticker", not your description.
+- Android backup and device transfer are off for this app (the library and API key stay on the
+  phone); use **Back up** instead.
+- Internet: only Google's Gemini API over HTTPS, only with your key, only on request.
+- Shared images are imported only after you confirm; backups and images are size-checked.
+- Release builds are minified and signed with the release key, which never leaves the build Mac.
+
+## Tests
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+JVM unit tests (Robolectric) cover search, the library store, backup and restore, description
+files, the WhatsApp folder rules, keyboard settings, the Gemini request and reply handling,
+image checks and the content provider. `testapp/` is an emulator-only chat box that accepts
+stickers like WhatsApp's, for testing the keyboard end to end; never install it on a phone.
+
 ## Build
 
 Needs the Android SDK (`~/Library/Android/sdk`) and JDK 17+ (Android Studio's bundled JDK works).
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-./gradlew assembleDebug
+./gradlew assembleDebug        # or assembleRelease: needs the release key (see app/build.gradle.kts)
 ~/Library/Android/sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Libraries: Jetpack Compose with Material 3 (app screens). The keyboard uses plain Android views.
+Libraries: Jetpack Compose with Material 3 (app screens), AndroidX Core. The keyboard uses plain Android views.
 
 ## Files
 
@@ -68,6 +103,11 @@ Libraries: Jetpack Compose with Material 3 (app screens). The keyboard uses plai
 | `StickerStore.kt` | Library: `files/stickers/*.webp` + `files/stickers.json` index, search |
 | `Images.kt` | Conversion to WhatsApp sticker format, thumbnails |
 | `StickerProvider.kt` | Serves a sticker file to the chat app when it is sent |
+| `SettingsActivity.kt` | Settings screen: keyboard, Gemini key, library files, diagnostics |
+| `KeyboardPrefs.kt` | Keyboard settings storage |
+| `Describer.kt` | Google Gemini client for writing descriptions |
+| `Backup.kt` | Backup/restore zip, description files |
+| `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |
 | `tools/` | Scripts used once to match the owner's WhatsApp favourites from screenshots (needs adb, numpy) |
 
 ## Sending and WhatsApp

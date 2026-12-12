@@ -11,3 +11,4 @@ local.properties
 tools/descriptions.json
 tools/favourites.txt
 dist/
+.kotlin/

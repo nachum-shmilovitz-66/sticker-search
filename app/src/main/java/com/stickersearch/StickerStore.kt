@@ -7,7 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.UUID
 
 data class Sticker(
@@ -38,6 +37,10 @@ object StickerStore {
     const val AUTHORITY = "com.stickersearch.stickers"
 
     private var cache: MutableList<Sticker>? = null
+
+    /** Tests: forget the in-memory copy so the next call reads stickers.json again. */
+    @Synchronized
+    internal fun resetForTests() { cache = null }
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "stickers").apply { mkdirs() }
 
@@ -106,6 +109,89 @@ object StickerStore {
         }
     }
 
+    /** The name a sticker goes by in description files: WhatsApp's file name, or our own file name. */
+    fun descriptionKey(s: Sticker): String = if (s.linked) sourceName(s.source) else s.file
+
+    /**
+     * Applies {name: description} from a file (see [descriptionKey]). With [replace], existing
+     * descriptions are overwritten too; otherwise only empty ones are filled. Returns how many changed.
+     */
+    @Synchronized
+    fun applyDescriptions(ctx: Context, known: Map<String, String>, replace: Boolean): Int {
+        var n = 0
+        for (s in load(ctx)) {
+            val d = known[descriptionKey(s)]?.trim() ?: continue
+            if (d.isEmpty() || d == s.description) continue
+            if (replace || s.description.isBlank()) { s.description = d; n++ }
+        }
+        if (n > 0) save(ctx)
+        return n
+    }
+
+    /** A sticker read from a backup: its saved fields, plus the image bytes for a copied one. */
+    class Restored(val sticker: Sticker, val bytes: ByteArray?, val sourceName: String)
+
+    class RestoreResult(val added: Int, val merged: Int, val missing: Int)
+
+    /**
+     * Merges a backup into the library. Copied stickers are written back (same image twice is
+     * merged by hash). Linked stickers re-link by WhatsApp file name through [findSource]; those
+     * no longer in WhatsApp's folder are counted as missing. Existing descriptions are kept;
+     * empty ones are filled from the backup.
+     */
+    @Synchronized
+    fun restore(ctx: Context, items: List<Restored>, findSource: (String) -> String?): RestoreResult {
+        val list = load(ctx)
+        var added = 0; var merged = 0; var missing = 0
+        for (r in items) {
+            val b = r.sticker
+            val existing = if (r.bytes != null) {
+                val h = sha1(r.bytes)
+                list.firstOrNull { it.hash == h }
+            } else {
+                list.firstOrNull { it.linked && sourceName(it.source) == r.sourceName }
+            }
+            if (existing != null) {
+                if (existing.description.isBlank() && b.description.isNotBlank()) existing.description = b.description
+                existing.uses = maxOf(existing.uses, b.uses)
+                existing.lastUsed = maxOf(existing.lastUsed, b.lastUsed)
+                merged++
+                continue
+            }
+            if (r.bytes != null) {
+                val id = UUID.randomUUID().toString()
+                val ext = b.file.substringAfterLast('.', "webp").takeIf { it == "webp" || it == "png" } ?: "webp"
+                val file = "$id.$ext"
+                File(dir(ctx), file).writeBytes(r.bytes)
+                list.add(b.copy(id = id, file = file, hash = sha1(r.bytes), source = ""))
+                added++
+            } else {
+                val src = findSource(r.sourceName)
+                if (src == null) { missing++; continue }
+                list.add(b.copy(id = UUID.randomUUID().toString(), file = "", source = src))
+                added++
+            }
+        }
+        if (added + merged > 0) save(ctx)
+        return RestoreResult(added, merged, missing)
+    }
+
+    /** The index as JSON, the same format as stickers.json. */
+    @Synchronized
+    fun indexJson(ctx: Context): JSONObject = toJson(load(ctx))
+
+    fun fromJson(o: JSONObject): Sticker = Sticker(
+        id = o.getString("id"),
+        file = o.optString("file"),
+        description = o.optString("description"),
+        animated = o.optBoolean("animated"),
+        added = o.optLong("added"),
+        uses = o.optInt("uses"),
+        lastUsed = o.optLong("lastUsed"),
+        hash = o.optString("hash"),
+        source = o.optString("source"),
+    )
+
     @Synchronized
     fun all(ctx: Context): List<Sticker> = load(ctx).toList()
 
@@ -118,31 +204,17 @@ object StickerStore {
      */
     @Synchronized
     fun search(ctx: Context, query: String): List<Sticker> {
-        val words = normalize(query).split(' ').filter { it.isNotEmpty() }
+        val words = SearchText.words(query)
         val list = load(ctx)
         if (words.isEmpty()) {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> val d = normalize(s.description); words.all { d.contains(it) } }
+            .filter { s -> SearchText.matches(s.description, words) }
             .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
     }
 
-    /** Lower-case, and fold Hebrew final letters so "חתולים" matches a search for "חתולימ". */
-    fun normalize(s: String): String {
-        val sb = StringBuilder(s.length)
-        for (c in s.lowercase(Locale.ROOT)) {
-            when (c) {
-                // Dropped, so צה"ל matches צהל and don't matches dont (the keyboard has no quotes).
-                '"', '\'', '׳', '״', '`', '’' -> {}
-                'ך' -> sb.append('כ'); 'ם' -> sb.append('מ'); 'ן' -> sb.append('נ')
-                'ף' -> sb.append('פ'); 'ץ' -> sb.append('צ')
-                ',', '.', ';', ':', '#', '·', '?', '!', '(', ')', '-', '…', '\n', '\t' -> sb.append(' ')
-                else -> sb.append(c)
-            }
-        }
-        return sb.toString()
-    }
+    fun normalize(s: String): String = SearchText.normalize(s)
 
     /** Adds an already-converted sticker. Returns null if the same image is in the library. */
     @Synchronized
@@ -191,20 +263,7 @@ object StickerStore {
             try {
                 val arr = JSONObject(f.readText()).getJSONArray("stickers")
                 for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    list.add(
-                        Sticker(
-                            id = o.getString("id"),
-                            file = o.getString("file"),
-                            description = o.optString("description"),
-                            animated = o.optBoolean("animated"),
-                            added = o.optLong("added"),
-                            uses = o.optInt("uses"),
-                            lastUsed = o.optLong("lastUsed"),
-                            hash = o.optString("hash"),
-                            source = o.optString("source"),
-                        )
-                    )
+                    list.add(fromJson(arr.getJSONObject(i)))
                 }
             } catch (e: Exception) {
                 // Keep the unreadable index aside instead of overwriting it on the next save.
@@ -215,28 +274,32 @@ object StickerStore {
         return list
     }
 
-    private fun save(ctx: Context) {
+    private fun toJson(list: List<Sticker>): JSONObject {
         val arr = JSONArray()
-        for (s in load(ctx)) {
-            arr.put(
-                JSONObject()
-                    .put("id", s.id)
-                    .put("file", s.file)
-                    .put("description", s.description)
-                    .put("animated", s.animated)
-                    .put("added", s.added)
-                    .put("uses", s.uses)
-                    .put("lastUsed", s.lastUsed)
-                    .put("hash", s.hash)
-                    .put("source", s.source)
-            )
+        for (s in list) {
+            val o = JSONObject()
+                .put("id", s.id)
+                .put("file", s.file)
+                .put("description", s.description)
+                .put("animated", s.animated)
+                .put("added", s.added)
+                .put("uses", s.uses)
+                .put("lastUsed", s.lastUsed)
+                .put("hash", s.hash)
+                .put("source", s.source)
+            if (s.linked) o.put("sourceName", sourceName(s.source))
+            arr.put(o)
         }
+        return JSONObject().put("version", 1).put("stickers", arr)
+    }
+
+    private fun save(ctx: Context) {
         val f = indexFile(ctx)
         val tmp = File(f.parentFile, "stickers.json.tmp")
-        tmp.writeText(JSONObject().put("version", 1).put("stickers", arr).toString(1))
+        tmp.writeText(toJson(load(ctx)).toString(1))
         if (!tmp.renameTo(f)) throw IllegalStateException("Could not save sticker index")
     }
 
-    private fun sha1(b: ByteArray): String =
+    fun sha1(b: ByteArray): String =
         MessageDigest.getInstance("SHA-1").digest(b).joinToString("") { "%02x".format(it) }
 }

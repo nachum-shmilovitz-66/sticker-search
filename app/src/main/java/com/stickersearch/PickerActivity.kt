@@ -168,7 +168,7 @@ class PickerActivity : ComponentActivity() {
                             }
                         }
                         if (favourites.isNotEmpty() && filter != Filter.NEW) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(span = { GridItemSpan(maxLineSpan) }) { Column {
                                 val favKeys = remember(entries, linked) { all.filter { it.name in favourites && it.key !in linked }.map { it.key } }
                                 AssistChip(
                                     onClick = { selected = selected + favKeys; filter = Filter.ALL },
@@ -176,7 +176,15 @@ class PickerActivity : ComponentActivity() {
                                     label = { Text(if (favKeys.isEmpty()) "All your favourites are added" else "Select my favourites (${favKeys.size})") },
                                     leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(18.dp)) },
                                 )
-                            }
+                                val missing = remember(entries) { favourites.size - all.count { it.name in favourites } }
+                                if (missing > 0) Text(
+                                    "$missing of your favourites aren't in WhatsApp's sticker folder, so they can't be added yet. " +
+                                        "Try sending one to yourself in WhatsApp (\"Message yourself\"), then come back and sync.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            } }
                         }
                         if (shown.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {

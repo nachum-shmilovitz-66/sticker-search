@@ -1,6 +1,6 @@
 import subprocess, sys, io, os, time
 from PIL import Image
-ADB=[os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"),"-s","db4c4fa6"]
+ADB=[os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"),"-s","<your-device-serial>"]
 OUT=sys.argv[1]
 def sh(*a): subprocess.run(ADB+["shell"]+list(a),check=True)
 def shot():
