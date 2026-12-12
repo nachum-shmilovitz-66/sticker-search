@@ -10,3 +10,4 @@ local.properties
 # Personal data: the owner's WhatsApp sticker list and descriptions
 tools/descriptions.json
 tools/favourites.txt
+dist/
