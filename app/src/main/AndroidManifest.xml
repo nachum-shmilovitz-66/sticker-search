@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="Sticker Search"
+        android:theme="@style/AppTheme">
+
+        <!-- Library manager: import stickers, write descriptions, keyboard setup. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Share to Sticker Search" from a gallery or file manager. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Pick stickers from WhatsApp's sticker folder, most recently used first. -->
+        <activity
+            android:name=".PickerActivity"
+            android:exported="false" />
+
+        <!-- The keyboard: search box + results, sends the picked sticker into the chat. -->
+        <service
+            android:name=".StickerKeyboardService"
+            android:exported="true"
+            android:label="Sticker Search"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+
+        <!-- Serves sticker files to the chat app; access is granted per sticker sent. -->
+        <provider
+            android:name=".StickerProvider"
+            android:authorities="com.stickersearch.stickers"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

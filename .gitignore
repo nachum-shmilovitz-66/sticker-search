@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+*.apk
+
+# Personal data: the owner's WhatsApp sticker list and descriptions
+tools/descriptions.json
+tools/favourites.txt
