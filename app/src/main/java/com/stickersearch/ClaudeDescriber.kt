@@ -103,8 +103,8 @@ object ClaudeDescriber {
             // The SDK's message is "<code>: <JSON body>"; show only the human part.
             throw Describer.ApiException(e.statusCode(), Describer.parseError(e.message?.substringAfter(": ")))
         }
-        if (reply.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw IOException("Claude declined this sticker")
+        if (reply.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw Describer.NoDescriptionException("Claude declined this sticker")
         val text = reply.content().mapNotNull { b -> b.text().orElse(null)?.text() }.joinToString("")
-        return Describer.clean(text) ?: throw IOException("Claude sent no description")
+        return Describer.clean(text) ?: throw Describer.NoDescriptionException("Claude sent no description")
     }
 }

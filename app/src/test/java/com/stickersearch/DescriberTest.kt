@@ -100,6 +100,15 @@ class DescriberTest {
         assertEquals("cheapest first", prices.sorted(), prices)
     }
 
+    @Test fun claudeRunsSeveralAtOnceGeminiOne() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(8, Describer.parallel(ctx, Describer.Provider.CLAUDE))
+        assertEquals(1, Describer.parallel(ctx, Describer.Provider.GEMINI))
+        Describer.setClaudeParallel(ctx, 16)
+        assertEquals(16, Describer.parallel(ctx, Describer.Provider.CLAUDE))
+        assertEquals("Gemini stays one at a time", 1, Describer.parallel(ctx, Describer.Provider.GEMINI))
+    }
+
     @Test fun pacingFollowsTheModel() {
         assertEquals(4_500L, Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-lite-latest"))
         assertTrue(Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-latest") >= 12_000L)

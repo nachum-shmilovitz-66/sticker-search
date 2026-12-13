@@ -21,6 +21,11 @@ object Describer {
     private const val KEY_PROVIDER = "describe_provider"
     private const val KEY_CLAUDE = "claude_api_key"
     private const val KEY_CLAUDE_MODEL = "claude_model"
+    private const val KEY_CLAUDE_PARALLEL = "claude_parallel"
+
+    /** Choices for how many stickers Claude describes at once. */
+    val PARALLEL_CHOICES = listOf(4, 8, 16)
+    const val DEFAULT_PARALLEL = 8
 
     enum class Provider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude") }
     private const val KEY_API = "gemini_api_key"
@@ -38,6 +43,9 @@ object Describer {
     """.trimIndent()
 
     class ApiException(val code: Int, message: String) : IOException(message)
+
+    /** The AI answered but gave no usable description for this one sticker; skip it and go on. */
+    class NoDescriptionException(message: String) : IOException(message)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(StickerKeyboardService.PREFS, Context.MODE_PRIVATE)
 
@@ -59,6 +67,16 @@ object Describer {
         Provider.GEMINI -> apiKey(ctx).isNotEmpty()
         Provider.CLAUDE -> claudeKey(ctx).isNotEmpty()
     }
+
+    /**
+     * How many stickers to describe at once. Claude's limits are per account and generous, and
+     * most of the time is spent waiting for each answer; Gemini's free tier allows 15 a minute.
+     */
+    fun parallel(ctx: Context, provider: Provider): Int = if (provider == Provider.CLAUDE) claudeParallel(ctx) else 1
+
+    fun claudeParallel(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_CLAUDE_PARALLEL, DEFAULT_PARALLEL).takeIf { it in PARALLEL_CHOICES } ?: DEFAULT_PARALLEL
+    fun setClaudeParallel(ctx: Context, n: Int) = prefs(ctx).edit().putInt(KEY_CLAUDE_PARALLEL, n).apply()
 
     /** How long to wait between stickers so the free or account rate limit isn't hit. */
     fun pauseMs(provider: Provider, geminiModel: String): Long = when {
@@ -135,7 +153,7 @@ object Describer {
                 throw ApiException(code, parseError(conn.errorStream?.let { readCapped(it) }))
             }
             val body = readCapped(conn.inputStream) ?: throw IOException("Reply too big")
-            return parseReply(body) ?: throw IOException("Gemini sent no description")
+            return parseReply(body) ?: throw NoDescriptionException("Gemini sent no description")
         } finally {
             conn.disconnect()
         }

@@ -224,6 +224,17 @@ class SettingsActivity : ComponentActivity() {
                             }
                         }
                     }
+                    var par by remember { mutableStateOf(Describer.claudeParallel(this@SettingsActivity)) }
+                    Choice("Stickers at once", Describer.PARALLEL_CHOICES.map { it.toString() }, Describer.PARALLEL_CHOICES.indexOf(par)) {
+                        par = Describer.PARALLEL_CHOICES[it]; Describer.setClaudeParallel(this@SettingsActivity, par)
+                    }
+                    Text(
+                        "More is faster. New API accounts allow about 50 requests a minute; if Claude asks to slow down, " +
+                            "the app waits and carries on. The cost is the same either way.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                     Text(
                         "Estimates assume about ${ClaudeDescriber.TOKENS_IN} tokens in and ${ClaudeDescriber.TOKENS_OUT} out per sticker; " +
                             "your Console's Usage page shows the real cost. Try one sticker with Suggest first.",

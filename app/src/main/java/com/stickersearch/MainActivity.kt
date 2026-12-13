@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -107,7 +108,6 @@ class MainActivity : ComponentActivity() {
     private var problems by mutableStateOf<List<Problem>>(emptyList())
     private var pendingShare by mutableStateOf<List<Uri>?>(null)
     /** A long job running in the background (describing or copying), shown as a progress card. */
-    private class Work(val title: String, val done: Int, val total: Int)
     private var work by mutableStateOf<Work?>(null)
     private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Stickers waiting for the user to confirm a paid Describe all (Claude); 0 when not asking. */
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
     private class Problem(val title: String, val detail: String, val action: String, val fix: () -> Unit)
     private val worker = Executors.newSingleThreadExecutor()
 
-    private enum class Filter { ALL, UNTAGGED, MOST_USED }
+    private enum class Filter { ALL, UNTAGGED, DESCRIBED, MOST_USED }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -129,6 +129,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Describe all runs on without the screen; follow its progress while the app is shown.
+        work = DescribeJob.work ?: work?.takeIf { !it.title.startsWith("Describing") }
+        DescribeJob.listener = { w, msg -> work = w; version++; if (msg != null) message = msg }
+        DescribeJob.unseenMessage?.let { message = it; DescribeJob.unseenMessage = null }
+    }
+
+    override fun onStop() {
+        DescribeJob.listener = null
+        super.onStop()
     }
 
     override fun onResume() {
@@ -162,12 +175,13 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Asks the chosen AI (Gemini or Claude) to describe every sticker it hasn't described yet,
-     * one by one in the background: stickers without a description first. Its text is stored in
+     * in the background ([DescribeJob], which keeps going when the app is closed): stickers
+     * without a description first. Its text is stored in
      * its own field beside the description (never replacing it) so they can be compared; a sticker
      * without a description gets it as its description too. Stopping and starting again carries on.
      */
     private fun describeAll(confirmed: Boolean = false) {
-        if (work != null) return
+        if (work != null || DescribeJob.work != null) return
         val p = Describer.provider(this)
         if (!Describer.ready(this)) {
             message = "Add your ${p.label} API key in Settings first"
@@ -177,44 +191,11 @@ class MainActivity : ComponentActivity() {
         val todo = StickerStore.all(this).filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
         if (todo.isEmpty()) { message = "${p.label} has described every sticker"; return }
         if (p == Describer.Provider.CLAUDE && !confirmed) { askDescribe = todo.size; return } // it costs money: ask first
-        val pause = Describer.pauseMs(p, Describer.model(this))
-        val title = "Describing with ${p.label}"
-        stopWork.set(false)
-        work = Work(title, 0, todo.size)
-        val app = applicationContext
-        worker.execute {
-            var done = 0; var error: String? = null
-            loop@ for (s in todo) {
-                if (stopWork.get()) break
-                val bmp = Images.decode(StickerStore.imageSource(app, s), 512) ?: continue
-                var attempt = 0
-                while (true) {
-                    try {
-                        val d = Describer.describe(app, bmp)
-                        StickerStore.setAiDescription(app, s.id, d, provider = p)
-                        done++
-                        break
-                    } catch (e: Describer.ApiException) {
-                        // 429: free-tier rate limit. Wait and try again a few times.
-                        if (e.code == 429 && attempt++ < 3 && !stopWork.get()) { Thread.sleep(30_000L * attempt); continue }
-                        error = when {
-                            e.code == 429 && p == Describer.Provider.GEMINI -> "Gemini's free limit reached after $done. Tap Describe later: it carries on from there."
-                            e.code == 429 -> "Claude's rate limit reached after $done. Tap Describe in a minute: it carries on from there."
-                            e.code == 401 || e.code == 403 -> "${p.label} rejected the API key. Check it in Settings."
-                            else -> "${p.label}: ${e.message} (${e.code})"
-                        }
-                        break@loop
-                    } catch (e: Exception) {
-                        error = "Couldn't reach ${p.label}: ${e.message ?: e.javaClass.simpleName}"; break@loop
-                    }
-                }
-                val d = done
-                runOnUiThread { work = Work(title, d, todo.size); version++ }
-                Thread.sleep(pause) // stay under the provider's requests per minute
-            }
-            val msg = error ?: "${p.label} described $done stickers"
-            runOnUiThread { work = null; version++; message = msg }
-        }
+        // So the progress notification shows (Android 13+); describing works either way.
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        DescribeJob.start(this, p, todo)
     }
 
     /**
@@ -222,7 +203,7 @@ class MainActivity : ComponentActivity() {
      * the library no longer depends on WhatsApp keeping its files. Descriptions are kept.
      */
     private fun copyAll() {
-        if (work != null) return
+        if (work != null || DescribeJob.work != null) return
         val todo = StickerStore.all(this).filter { it.linked }
         if (todo.isEmpty()) return
         stopWork.set(false)
@@ -305,6 +286,7 @@ class MainActivity : ComponentActivity() {
             when (filter) {
                 Filter.ALL -> if (query.isBlank()) base.sortedWith(compareBy<Sticker> { it.description.isNotBlank() }.thenByDescending { it.added }) else base
                 Filter.UNTAGGED -> base.filter { it.description.isBlank() }
+                Filter.DESCRIBED -> base.filter { it.description.isNotBlank() }
                 Filter.MOST_USED -> base.filter { it.uses > 0 }.sortedByDescending { it.uses }
             }
         }
@@ -367,7 +349,7 @@ class MainActivity : ComponentActivity() {
                     item(span = { GridItemSpan(maxLineSpan) }) { ProblemCard(p) }
                 }
                 work?.let { w ->
-                    item(span = { GridItemSpan(maxLineSpan) }) { WorkCard(w) { stopWork.set(true) } }
+                    item(span = { GridItemSpan(maxLineSpan) }) { WorkCard(w) { stopWork.set(true); DescribeJob.stop.set(true) } }
                 }
                 if (work == null && linkedCount > 0 && !hideCopy) {
                     item(span = { GridItemSpan(maxLineSpan) }) { CopyCard(linkedCount, onCopy = { confirmCopy = true }, onLater = { hideCopy = true }) }
@@ -387,6 +369,7 @@ class MainActivity : ComponentActivity() {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { FilterChip(filter == Filter.ALL, { filter = Filter.ALL }, { Text("All ${all.size}") }) }
                             item { FilterChip(filter == Filter.UNTAGGED, { filter = Filter.UNTAGGED }, { Text("Needs description $untagged") }) }
+                            item { FilterChip(filter == Filter.DESCRIBED, { filter = Filter.DESCRIBED }, { Text("Described ${all.size - untagged}") }) }
                             item { FilterChip(filter == Filter.MOST_USED, { filter = Filter.MOST_USED }, { Text("Most used") }) }
                             item { FilterChip(listView, { listView = !listView }, { Text("Show descriptions") }) }
                         }
@@ -520,19 +503,24 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun DescribeCard(untagged: Int, noGemini: Int, ai: String, onDescribe: () -> Unit) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
+        ) {
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Create, null)
+                Icon(Icons.Filled.Create, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     if (untagged > 0) {
                         Text("$untagged without a description", style = MaterialTheme.typography.titleSmall)
-                        Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall)
+                        Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text("$noGemini not described by $ai yet", style = MaterialTheme.typography.titleSmall)
-                        Text("$ai's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall)
+                        Text("$ai's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                TextButton(onClick = onDescribe) { Text("Describe") }
+                Button(onClick = onDescribe) { Text("Describe") }
             }
         }
     }
@@ -540,13 +528,34 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun WorkCard(w: Work, onStop: () -> Unit) {
         val done = w.done; val total = w.total
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val frac = if (total == 0) 0f else done / total.toFloat()
+        // Plain surface colours: readable in light and dark themes and with any wallpaper colours.
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${w.title}: $done of $total…", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onStop) { Text("Stop") }
+                    Column(Modifier.weight(1f)) {
+                        Text(w.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "$done of $total · ${(frac * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalButton(onClick = onStop) { Text("Stop") }
                 }
-                LinearProgressIndicator(progress = { if (total == 0) 0f else done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
             }
         }
     }
@@ -748,6 +757,10 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.4", fontWeight = FontWeight.SemiBold)
+                    Text("• Describe all keeps going when you leave the app or the screen turns off; a notification shows the progress and has a Stop button.")
+                    Text("• New filter: Described shows the stickers that have a description.")
+                    Text("• Describe all with Claude works on several stickers at once (8 by default; 4 or 16 in Settings). A sticker Claude can't describe is skipped instead of stopping everything.")
                     Text("New in 0.3.3", fontWeight = FontWeight.SemiBold)
                     Text("• Settings: pick the Claude model from a list with prices. Describe all with Claude shows the estimated cost first.")
                     Text("New in 0.3.2", fontWeight = FontWeight.SemiBold)

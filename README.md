@@ -35,7 +35,8 @@ keyboard that searches it.
      they stay even if WhatsApp deletes its files, and backups include them. Descriptions,
      use counts and WhatsApp's file names are kept; WhatsApp sync won't offer them again.
 3. Descriptions: tap a sticker to edit it (**Save & next** jumps to the next one without a
-   description), or turn on **Show descriptions** to read and fix them as a list.
+   description), or turn on **Show descriptions** to read and fix them as a list. The
+   **Needs description** and **Described** filters show only the stickers without or with one.
    **Describe** writes them for you with an AI, using your own API key, chosen in **⋮ → Settings →
    Describe with**:
    - **Gemini** (free tier): create a free key at aistudio.google.com. The default model,
@@ -45,7 +46,9 @@ keyboard that searches it.
      subscription doesn't include API use). Pick the model from the list in Settings, which shows
      each one's price and an estimate per 1,000 stickers and for your library (roughly: Haiku 5.5
      $0.16, Sonnet 5.5 $3.20, Opus 5.5 $6.40, Fable 5.2 $12.80 per 1,000). Describe all with Claude
-     shows the estimated cost and asks first.
+     shows the estimated cost and asks first, then works on several stickers at once: 8 by default,
+     4 or 16 in Settings (Gemini: one at a time, to stay within its free limit). It keeps going when you
+     leave the app or the screen turns off, with a progress notification that has a Stop button. A sticker the AI can't describe is skipped.
 
    Only the sticker images are sent, to Google or Anthropic, and only when you tap Describe or
    Suggest. **Describe all** (⋮ menu) also describes stickers that already have a description:
