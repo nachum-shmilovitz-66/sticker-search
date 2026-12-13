@@ -36,15 +36,23 @@ keyboard that searches it.
      use counts and WhatsApp's file names are kept; WhatsApp sync won't offer them again.
 3. Descriptions: tap a sticker to edit it (**Save & next** jumps to the next one without a
    description), or turn on **Show descriptions** to read and fix them as a list.
-   **Describe** writes them for you with Google Gemini's free tier: create a free API key at
-   aistudio.google.com and paste it in **⋮ → Settings**. Only the sticker images are sent to
-   Google, and only when you tap Describe or "Suggest with Gemini".
-   **Describe all with Gemini** (⋮ menu) also describes stickers that already have a
-   description: Gemini's text is kept *beside* yours, never replacing it, so you can compare.
-   **Show descriptions** lists "Gemini: …" under each description where they differ, and the
-   editor has **Use Gemini's**. Search finds words in either text. Stopping, or hitting the free
-   daily limit, is fine: Describe carries on from where it stopped next time. **⋮ → Settings →
-   Export Gemini's descriptions** saves Gemini's texts in the same JSON format.
+   **Describe** writes them for you with an AI, using your own API key, chosen in **⋮ → Settings →
+   Describe with**:
+   - **Gemini** (free tier): create a free key at aistudio.google.com. The default model,
+     `gemini-flash-lite-latest`, allows about 500 stickers a day; `gemini-flash-latest` is better
+     but free keys get only about 20 a day.
+   - **Claude**: a key from platform.claude.com, paid per use from your Console credits (a claude.ai
+     subscription doesn't include API use). The default model is `claude-opus-5-5`, roughly $4 per
+     1,000 stickers; `claude-haiku-5-5` is about $0.10 per 1,000 and `claude-sonnet-5-5` about $2.
+
+   Only the sticker images are sent, to Google or Anthropic, and only when you tap Describe or
+   Suggest. **Describe all** (⋮ menu) also describes stickers that already have a description:
+   each AI's text is kept in its own field *beside* yours, never replacing it, so you can compare.
+   **Show descriptions** lists "Gemini: …" and "Claude: …" under each description where they
+   differ, and the editor has **Use Gemini's** / **Use Claude's**. Search finds words in every
+   text. Stopping, or hitting a rate limit, is fine: Describe carries on from where it stopped
+   next time. **⋮ → Settings → Export Gemini's / Claude's descriptions** saves those texts in the
+   same JSON format.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
    to your usual keyboard right away.
@@ -61,10 +69,10 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 ### Settings (⋮ → Settings)
 
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
-- **Describe with Gemini**: your API key and model.
+- **Describe with AI**: Gemini or Claude, with your API key and model for each.
 - **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
   still need a description (to describe on a computer), export and import descriptions,
-  export Gemini's descriptions, and **Remove all stickers** to start over (WhatsApp's files
+  export Gemini's or Claude's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added
   again start without any).
 
@@ -75,7 +83,7 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 - Sent stickers carry the label "sticker", not your description.
 - Android backup and device transfer are off for this app (the library and API key stay on the
   phone); use **Back up** instead.
-- Internet: only Google's Gemini API over HTTPS, only with your key, only on request.
+- Internet: only Google's Gemini API or Anthropic's Claude API over HTTPS, only with your key, only on request.
 - Shared images are imported only after you confirm; backups and images are size-checked.
 - Release builds are minified and signed with the release key, which never leaves the build Mac.
 
@@ -86,7 +94,7 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 ```
 
 JVM unit tests (Robolectric) cover search, the library store, backup and restore, description
-files, the WhatsApp folder rules, keyboard settings, the Gemini request and reply handling,
+files, the WhatsApp folder rules, keyboard settings, the Gemini request and reply handling, the AI provider settings,
 image checks and the content provider. `testapp/` is an emulator-only chat box that accepts
 stickers like WhatsApp's, for testing the keyboard end to end; never install it on a phone.
 
@@ -115,9 +123,10 @@ Libraries: Jetpack Compose with Material 3 (app screens), AndroidX Core. The key
 | `StickerStore.kt` | Library: `files/stickers/*.webp` + `files/stickers.json` index, search |
 | `Images.kt` | Conversion to WhatsApp sticker format, thumbnails |
 | `StickerProvider.kt` | Serves a sticker file to the chat app when it is sent |
-| `SettingsActivity.kt` | Settings screen: keyboard, Gemini key, library files, diagnostics |
+| `SettingsActivity.kt` | Settings screen: keyboard, Gemini or Claude key, library files, diagnostics |
 | `KeyboardPrefs.kt` | Keyboard settings storage |
-| `Describer.kt` | Google Gemini client for writing descriptions |
+| `Describer.kt` | Provider choice and Google Gemini client for writing descriptions |
+| `ClaudeDescriber.kt` | Claude client (official Anthropic Java SDK) for writing descriptions |
 | `Backup.kt` | Backup/restore zip, description files |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |
 | `tools/` | Scripts used once to match the owner's WhatsApp favourites from screenshots (needs adb, numpy) |

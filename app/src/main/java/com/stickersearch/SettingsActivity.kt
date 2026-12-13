@@ -114,7 +114,11 @@ class SettingsActivity : ComponentActivity() {
         }
         val exportGemini = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             uri ?: return@rememberLauncherForActivityResult
-            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, gemini = true)} Gemini descriptions" } }
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, Describer.Provider.GEMINI)} Gemini descriptions" } }
+        }
+        val exportClaude = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, Describer.Provider.CLAUDE)} Claude descriptions" } }
         }
         val importDesc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri ?: return@rememberLauncherForActivityResult
@@ -151,38 +155,55 @@ class SettingsActivity : ComponentActivity() {
                 Toggle("Sound on key press", null, sound) { sound = it; prefs.sound = it }
 
                 Divider()
-                Section("Describe with Gemini")
-                Text(
-                    "Writes descriptions for you with Google Gemini's free tier. Create a free API key at " +
-                        "aistudio.google.com and paste it here. When you tap Describe, each sticker image is sent to Google; " +
-                        "nothing else is sent, and nothing at all without a key.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                var key by remember { mutableStateOf(Describer.apiKey(this@SettingsActivity)) }
-                var showKey by remember { mutableStateOf(false) }
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it.trim(); Describer.setApiKey(this@SettingsActivity, key) },
-                    label = { Text("Gemini API key") },
-                    singleLine = true,
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                var model by remember { mutableStateOf(Describer.model(this@SettingsActivity)) }
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it; Describer.setModel(this@SettingsActivity, it) },
-                    label = { Text("Model") },
-                    supportingText = { Text("Default: ${Describer.DEFAULT_MODEL}. Hit the free daily limit? Try gemini-flash-lite-latest.") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) { Text("Get a free key") }
+                Section("Describe with AI")
+                var provider by remember { mutableStateOf(Describer.provider(this@SettingsActivity)) }
+                Choice("Describe with", Describer.Provider.entries.map { it.label }, provider.ordinal) {
+                    provider = Describer.Provider.entries[it]; Describer.setProvider(this@SettingsActivity, provider)
+                }
+                if (provider == Describer.Provider.GEMINI) {
+                    Text(
+                        "Google Gemini has a free tier: create a free API key at aistudio.google.com and paste it here. " +
+                            "Free keys allow about 500 stickers a day with Flash-Lite. When you tap Describe, each sticker image " +
+                            "is sent to Google; nothing else is sent, and nothing at all without a key.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    KeyField("Gemini API key", Describer.apiKey(this@SettingsActivity)) { Describer.setApiKey(this@SettingsActivity, it) }
+                    var model by remember { mutableStateOf(Describer.model(this@SettingsActivity)) }
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it; Describer.setModel(this@SettingsActivity, it) },
+                        label = { Text("Gemini model") },
+                        supportingText = { Text("Default: ${Describer.DEFAULT_MODEL} (free: ~500 a day). gemini-flash-latest is better but free keys get only ~20 a day.") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                    Row(Modifier.padding(horizontal = 8.dp)) {
+                        TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) { Text("Get a free key") }
+                    }
+                } else {
+                    Text(
+                        "Uses your own Claude API key from platform.claude.com (paid per use from your Console credits; " +
+                            "a claude.ai subscription doesn't include it). When you tap Describe, each sticker image is sent to " +
+                            "Anthropic; nothing else is sent, and nothing at all without a key.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    KeyField("Claude API key", Describer.claudeKey(this@SettingsActivity)) { Describer.setClaudeKey(this@SettingsActivity, it) }
+                    var cModel by remember { mutableStateOf(Describer.claudeModel(this@SettingsActivity)) }
+                    OutlinedTextField(
+                        value = cModel,
+                        onValueChange = { cModel = it; Describer.setClaudeModel(this@SettingsActivity, it) },
+                        label = { Text("Claude model") },
+                        supportingText = { Text("Default: ${ClaudeDescriber.DEFAULT_MODEL}, the most capable (~\$4 per 1,000 stickers). claude-haiku-5-5 costs ~\$0.10 per 1,000; claude-sonnet-5-5 ~\$2.") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                    Row(Modifier.padding(horizontal = 8.dp)) {
+                        TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.claude.com/settings/keys"))) }) { Text("Get a key") }
+                    }
                 }
 
                 Divider()
@@ -192,6 +213,7 @@ class SettingsActivity : ComponentActivity() {
                 Action("Export stickers without a description", "Their images and an empty descriptions.json, to describe on a computer") { exportTodo.launch("stickers-to-describe-$stamp.zip") }
                 Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
                 Action("Export Gemini's descriptions", "The texts Gemini wrote on this phone, same format, to compare") { exportGemini.launch("descriptions-gemini-$stamp.json") }
+                Action("Export Claude's descriptions", "The texts Claude wrote on this phone, same format, to compare") { exportClaude.launch("descriptions-claude-phone-$stamp.json") }
                 Action("Import descriptions", "From a descriptions JSON file, matched by file name") { importDesc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                 Action("Remove all stickers", "Start over with an empty library. WhatsApp's own files are never touched.") { confirmClear = true }
 
@@ -215,7 +237,7 @@ class SettingsActivity : ComponentActivity() {
                 title = { Text("Remove all $count stickers?") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Your library is emptied: copied stickers are deleted and links are forgotten. Their descriptions and Gemini's texts go too. WhatsApp's stickers stay in WhatsApp, so you can add them again.")
+                        Text("Your library is emptied: copied stickers are deleted and links are forgotten. Their descriptions and the AI texts go too. WhatsApp's stickers stay in WhatsApp, so you can add them again.")
                         Text("This can't be undone. To keep the descriptions, tap Cancel and use Export descriptions or Back up first.", fontWeight = FontWeight.SemiBold)
                         if (hasReady) Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = forgetReady, onCheckedChange = { forgetReady = it })
@@ -269,6 +291,23 @@ class SettingsActivity : ComponentActivity() {
     private fun Divider() = HorizontalDivider(Modifier.padding(top = 16.dp))
 
     @OptIn(ExperimentalMaterial3Api::class)
+    /** A password-style field for an API key, saved as it is typed. */
+    @Composable
+    private fun KeyField(label: String, initial: String, onChange: (String) -> Unit) {
+        var key by remember(label) { mutableStateOf(initial) }
+        var showKey by remember(label) { mutableStateOf(false) }
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it.trim(); onChange(key) },
+            label = { Text(label) },
+            singleLine = true,
+            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+
     @Composable
     private fun Choice(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

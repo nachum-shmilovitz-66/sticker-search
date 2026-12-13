@@ -24,7 +24,12 @@ data class Sticker(
     val name: String = "",
     /** Gemini's description, written on the phone. Kept beside [description], never replacing it. */
     var aiDescription: String = "",
+    /** Claude's description, written on the phone. Kept beside the others, never replacing them. */
+    var claudeDescription: String = "",
 ) {
+    /** What [p] wrote for this sticker, or "". */
+    fun textBy(p: Describer.Provider) = if (p == Describer.Provider.CLAUDE) claudeDescription else aiDescription
+
     val linked get() = source.isNotEmpty()
     val isWebp get() = linked || file.endsWith(".webp")
 }
@@ -92,6 +97,7 @@ object StickerStore {
         if (twin != null) {
             if (twin.description.isBlank()) twin.description = s.description
             if (twin.aiDescription.isBlank()) twin.aiDescription = s.aiDescription
+            if (twin.claudeDescription.isBlank()) twin.claudeDescription = s.claudeDescription
             twin.uses = maxOf(twin.uses, s.uses); twin.lastUsed = maxOf(twin.lastUsed, s.lastUsed)
             list.removeAt(i)
             save(ctx)
@@ -110,10 +116,14 @@ object StickerStore {
      * gets it as its description too, so it can be found; an existing description is never touched.
      */
     @Synchronized
-    fun setAiDescription(ctx: Context, id: String, text: String, fillEmpty: Boolean = true) {
+    fun setAiDescription(
+        ctx: Context, id: String, text: String, fillEmpty: Boolean = true,
+        provider: Describer.Provider = Describer.Provider.GEMINI,
+    ) {
         val s = load(ctx).firstOrNull { it.id == id } ?: return
-        s.aiDescription = text.trim()
-        if (fillEmpty && s.description.isBlank()) s.description = s.aiDescription
+        val t = text.trim()
+        if (provider == Describer.Provider.CLAUDE) s.claudeDescription = t else s.aiDescription = t
+        if (fillEmpty && s.description.isBlank()) s.description = t
         save(ctx)
     }
 
@@ -214,6 +224,7 @@ object StickerStore {
             if (existing != null) {
                 if (existing.description.isBlank() && b.description.isNotBlank()) existing.description = b.description
                 if (existing.aiDescription.isBlank() && b.aiDescription.isNotBlank()) existing.aiDescription = b.aiDescription
+                if (existing.claudeDescription.isBlank() && b.claudeDescription.isNotBlank()) existing.claudeDescription = b.claudeDescription
                 existing.uses = maxOf(existing.uses, b.uses)
                 existing.lastUsed = maxOf(existing.lastUsed, b.lastUsed)
                 merged++
@@ -253,6 +264,7 @@ object StickerStore {
         source = o.optString("source"),
         name = o.optString("name"),
         aiDescription = o.optString("aiDescription"),
+        claudeDescription = o.optString("claudeDescription"),
     )
 
     @Synchronized
@@ -273,7 +285,7 @@ object StickerStore {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription, words) }
+            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription, words) }
             .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
     }
 
@@ -372,6 +384,7 @@ object StickerStore {
                 .put("source", s.source)
                 .put("name", s.name)
                 .put("aiDescription", s.aiDescription)
+                .put("claudeDescription", s.claudeDescription)
             if (s.linked) o.put("sourceName", sourceName(s.source))
             arr.put(o)
         }

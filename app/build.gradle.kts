@@ -13,8 +13,8 @@ android {
         // 28: ImageDecoder + InputMethodService.switchToPreviousInputMethod()
         minSdk = 28
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.3.1"
+        versionCode = 7
+        versionName = "0.3.2"
     }
 
     // Release key: ~/.android/sticker-search-release.jks (never in the repo). Its password comes
@@ -69,6 +69,8 @@ android {
 
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
+    // Claude API (Describe with Claude, owner's own key)
+    implementation("com.anthropic:anthropic-java:3.16.0")
     implementation(bom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

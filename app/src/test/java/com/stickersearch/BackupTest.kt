@@ -141,9 +141,12 @@ class BackupTest {
         val s = StickerStore.add(ctx, bytes("a"), false, "webp", "mine")!!
         StickerStore.setAiDescription(ctx, s.id, "gemini")
         val mine = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it) }
-        val gem = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it, gemini = true) }
+        val gem = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it, Describer.Provider.GEMINI) }
         assertEquals("mine", JSONObject(mine.toString()).getString(s.file))
         assertEquals("gemini", JSONObject(gem.toString()).getString(s.file))
+        StickerStore.setAiDescription(ctx, s.id, "claude", provider = Describer.Provider.CLAUDE)
+        val cl = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it, Describer.Provider.CLAUDE) }
+        assertEquals("claude", JSONObject(cl.toString()).getString(s.file))
     }
 
     @Test fun backupKeepsNameAndGeminiText() {

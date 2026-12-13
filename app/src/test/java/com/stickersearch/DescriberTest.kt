@@ -68,6 +68,39 @@ class DescriberTest {
         assertEquals(Describer.DEFAULT_MODEL, Describer.model(ctx))
     }
 
+    @Test fun geminiDefaultsToFlashLite() = assertEquals("gemini-flash-lite-latest", Describer.DEFAULT_MODEL)
+
+    @Test fun providerChoiceAndClaudeSettings() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(Describer.Provider.GEMINI, Describer.provider(ctx))
+        Describer.setApiKey(ctx, "g")
+        assertTrue(Describer.ready(ctx))
+        Describer.setProvider(ctx, Describer.Provider.CLAUDE)
+        assertEquals(Describer.Provider.CLAUDE, Describer.provider(ctx))
+        assertTrue("no Claude key yet", !Describer.ready(ctx))
+        Describer.setClaudeKey(ctx, " sk-test ")
+        assertEquals("sk-test", Describer.claudeKey(ctx))
+        assertTrue(Describer.ready(ctx))
+        assertEquals("claude-opus-5-5", Describer.claudeModel(ctx))
+        Describer.setClaudeModel(ctx, "claude-haiku-5-5")
+        assertEquals("claude-haiku-5-5", Describer.claudeModel(ctx))
+        assertEquals("gemini key kept", "g", Describer.apiKey(ctx))
+    }
+
+    @Test fun pacingFollowsTheModel() {
+        assertEquals(4_500L, Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-lite-latest"))
+        assertTrue(Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-latest") >= 12_000L)
+        assertTrue(Describer.pauseMs(Describer.Provider.CLAUDE, "gemini-flash-latest") < 2_000L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun claudeWithoutKeyFails() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        Describer.setProvider(ctx, Describer.Provider.CLAUDE)
+        Describer.setClaudeKey(ctx, "")
+        Describer.describe(ctx, android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun describeWithoutKeyFails() {
         val ctx: Context = ApplicationProvider.getApplicationContext()

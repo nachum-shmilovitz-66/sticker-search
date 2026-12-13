@@ -12,10 +12,17 @@ import java.net.URL
 
 /**
  * Writes sticker descriptions with Google Gemini (free tier, the user's own API key from
- * aistudio.google.com). Only the sticker image is sent, and only when the user asks.
+ * aistudio.google.com) or Claude (the user's own API key, see [ClaudeDescriber]). Only the
+ * sticker image is sent, and only when the user asks.
  */
 object Describer {
-    const val DEFAULT_MODEL = "gemini-flash-latest"
+    /** Flash-Lite: the free tier allows about 500 a day and 15 a minute (Flash: about 20 a day). */
+    const val DEFAULT_MODEL = "gemini-flash-lite-latest"
+    private const val KEY_PROVIDER = "describe_provider"
+    private const val KEY_CLAUDE = "claude_api_key"
+    private const val KEY_CLAUDE_MODEL = "claude_model"
+
+    enum class Provider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude") }
     private const val KEY_API = "gemini_api_key"
     private const val KEY_MODEL = "gemini_model"
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
@@ -38,6 +45,27 @@ object Describer {
     fun setApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString(KEY_API, key.trim()).apply()
     fun model(ctx: Context): String = prefs(ctx).getString(KEY_MODEL, null)?.ifBlank { null } ?: DEFAULT_MODEL
     fun setModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_MODEL, model.trim()).apply()
+
+    fun provider(ctx: Context): Provider =
+        runCatching { Provider.valueOf(prefs(ctx).getString(KEY_PROVIDER, null) ?: "") }.getOrDefault(Provider.GEMINI)
+    fun setProvider(ctx: Context, p: Provider) = prefs(ctx).edit().putString(KEY_PROVIDER, p.name).apply()
+    fun claudeKey(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE, "").orEmpty()
+    fun setClaudeKey(ctx: Context, key: String) = prefs(ctx).edit().putString(KEY_CLAUDE, key.trim()).apply()
+    fun claudeModel(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE_MODEL, null)?.ifBlank { null } ?: ClaudeDescriber.DEFAULT_MODEL
+    fun setClaudeModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_CLAUDE_MODEL, model.trim()).apply()
+
+    /** Whether the chosen provider has a key. */
+    fun ready(ctx: Context): Boolean = when (provider(ctx)) {
+        Provider.GEMINI -> apiKey(ctx).isNotEmpty()
+        Provider.CLAUDE -> claudeKey(ctx).isNotEmpty()
+    }
+
+    /** How long to wait between stickers so the free or account rate limit isn't hit. */
+    fun pauseMs(provider: Provider, geminiModel: String): Long = when {
+        provider == Provider.CLAUDE -> 600L
+        "lite" in geminiModel -> 4_500L   // 15 a minute
+        else -> 12_500L                     // Flash: 5 a minute
+    }
 
     /** The JSON body for one image. */
     fun requestBody(png: ByteArray): JSONObject = JSONObject().put(
@@ -74,11 +102,22 @@ object Describer {
     private fun readCapped(input: java.io.InputStream): String? =
         input.use { Backup.readLimited(it, 1024L * 1024)?.toString(Charsets.UTF_8) }
 
-    /** Describes one sticker image. Blocking; call off the main thread. */
+    /** Describes one sticker image with the chosen provider. Blocking; call off the main thread. */
     fun describe(ctx: Context, image: Bitmap): String {
+        val png = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        if (provider(ctx) == Provider.CLAUDE) {
+            val key = claudeKey(ctx)
+            require(key.isNotEmpty()) { "No Claude API key in Settings" }
+            val model = claudeModel(ctx)
+            require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
+            return ClaudeDescriber.describe(key, model, png)
+        }
+        return describeGemini(ctx, png)
+    }
+
+    private fun describeGemini(ctx: Context, png: ByteArray): String {
         val key = apiKey(ctx)
         require(key.isNotEmpty()) { "No Gemini API key in Settings" }
-        val png = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val model = model(ctx)
         require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
         val conn = URL(ENDPOINT.format(model)).openConnection() as HttpURLConnection

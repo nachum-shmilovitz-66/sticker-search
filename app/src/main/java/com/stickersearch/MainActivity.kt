@@ -159,22 +159,25 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks Gemini to describe every sticker that has no Gemini text yet, one by one in the
-     * background: stickers without a description first. Gemini's text is stored beside the
-     * existing description (never replacing it) so the two can be compared; a sticker without
-     * a description gets Gemini's as its description too. Stopping and starting again carries on.
+     * Asks the chosen AI (Gemini or Claude) to describe every sticker it hasn't described yet,
+     * one by one in the background: stickers without a description first. Its text is stored in
+     * its own field beside the description (never replacing it) so they can be compared; a sticker
+     * without a description gets it as its description too. Stopping and starting again carries on.
      */
     private fun describeAll() {
         if (work != null) return
-        if (Describer.apiKey(this).isEmpty()) {
-            message = "Add your free Gemini API key in Settings first"
+        val p = Describer.provider(this)
+        if (!Describer.ready(this)) {
+            message = "Add your ${p.label} API key in Settings first"
             startActivity(Intent(this, SettingsActivity::class.java))
             return
         }
-        val todo = StickerStore.all(this).filter { it.aiDescription.isBlank() }.sortedBy { it.description.isNotBlank() }
-        if (todo.isEmpty()) { message = "Gemini has described every sticker"; return }
+        val todo = StickerStore.all(this).filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
+        if (todo.isEmpty()) { message = "${p.label} has described every sticker"; return }
+        val pause = Describer.pauseMs(p, Describer.model(this))
+        val title = "Describing with ${p.label}"
         stopWork.set(false)
-        work = Work("Describing with Gemini", 0, todo.size)
+        work = Work(title, 0, todo.size)
         val app = applicationContext
         worker.execute {
             var done = 0; var error: String? = null
@@ -185,24 +188,28 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     try {
                         val d = Describer.describe(app, bmp)
-                        StickerStore.setAiDescription(app, s.id, d)
+                        StickerStore.setAiDescription(app, s.id, d, provider = p)
                         done++
                         break
                     } catch (e: Describer.ApiException) {
                         // 429: free-tier rate limit. Wait and try again a few times.
                         if (e.code == 429 && attempt++ < 3 && !stopWork.get()) { Thread.sleep(30_000L * attempt); continue }
-                        error = if (e.code == 429) "Gemini's free limit reached after $done. Tap Describe later: it carries on from there."
-                            else "Gemini: ${e.message} (${e.code})"
+                        error = when {
+                            e.code == 429 && p == Describer.Provider.GEMINI -> "Gemini's free limit reached after $done. Tap Describe later: it carries on from there."
+                            e.code == 429 -> "Claude's rate limit reached after $done. Tap Describe in a minute: it carries on from there."
+                            e.code == 401 || e.code == 403 -> "${p.label} rejected the API key. Check it in Settings."
+                            else -> "${p.label}: ${e.message} (${e.code})"
+                        }
                         break@loop
                     } catch (e: Exception) {
-                        error = "Couldn't reach Gemini: ${e.message ?: e.javaClass.simpleName}"; break@loop
+                        error = "Couldn't reach ${p.label}: ${e.message ?: e.javaClass.simpleName}"; break@loop
                     }
                 }
                 val d = done
-                runOnUiThread { work = Work("Describing with Gemini", d, todo.size); version++ }
-                Thread.sleep(4_500) // stay under the free tier's requests per minute
+                runOnUiThread { work = Work(title, d, todo.size); version++ }
+                Thread.sleep(pause) // stay under the provider's requests per minute
             }
-            val msg = error ?: "Gemini described $done stickers"
+            val msg = error ?: "${p.label} described $done stickers"
             runOnUiThread { work = null; version++; message = msg }
         }
     }
@@ -285,8 +292,9 @@ class MainActivity : ComponentActivity() {
         val all = remember(v) { StickerStore.all(this) }
         val untagged = all.count { it.description.isBlank() }
         val linkedCount = all.count { it.linked }
-        val noGemini = all.count { it.aiDescription.isBlank() }
-        val hasKey = remember(v) { Describer.apiKey(this).isNotEmpty() }
+        val ai = remember(v) { Describer.provider(this) }
+        val noGemini = all.count { it.textBy(ai).isBlank() }
+        val hasKey = remember(v) { Describer.ready(this) }
         var hideCopy by remember { mutableStateOf(false) }
         var confirmCopy by remember { mutableStateOf(false) }
         val shown = remember(v, query, filter) {
@@ -325,7 +333,7 @@ class MainActivity : ComponentActivity() {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
-                                if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with Gemini") }, onClick = { menu = false; describeAll() })
+                                if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
                                 DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
                                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; showAbout = true })
@@ -362,7 +370,7 @@ class MainActivity : ComponentActivity() {
                     item(span = { GridItemSpan(maxLineSpan) }) { CopyCard(linkedCount, onCopy = { confirmCopy = true }, onLater = { hideCopy = true }) }
                 }
                 if (work == null && all.isNotEmpty() && (untagged > 0 || (hasKey && noGemini > 0))) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, noGemini) { describeAll() } }
+                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, noGemini, ai.label) { describeAll() } }
                 }
                 if (all.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SetupCard(keyboardOn, all.isNotEmpty(), onAdd = { showAdd = true }, onHelp = { showHelp = true }) }
@@ -487,17 +495,17 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DescribeCard(untagged: Int, noGemini: Int, onDescribe: () -> Unit) {
+    private fun DescribeCard(untagged: Int, noGemini: Int, ai: String, onDescribe: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Create, null)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     if (untagged > 0) {
                         Text("$untagged without a description", style = MaterialTheme.typography.titleSmall)
-                        Text("Write them with Gemini (free, your own key)", style = MaterialTheme.typography.bodySmall)
+                        Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text("$noGemini not described by Gemini yet", style = MaterialTheme.typography.titleSmall)
-                        Text("Gemini's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall)
+                        Text("$noGemini not described by $ai yet", style = MaterialTheme.typography.titleSmall)
+                        Text("$ai's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 TextButton(onClick = onDescribe) { Text("Describe") }
@@ -550,8 +558,11 @@ class MainActivity : ComponentActivity() {
             } else {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(s.description, style = MaterialTheme.typography.bodyMedium)
-                    if (s.aiDescription.isNotBlank() && s.aiDescription != s.description) {
-                        Text("Gemini: ${s.aiDescription}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    for (p in Describer.Provider.entries) {
+                        val t = s.textBy(p)
+                        if (t.isNotBlank() && t != s.description) {
+                            Text("${p.label}: $t", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                        }
                     }
                 }
             }
@@ -647,13 +658,14 @@ class MainActivity : ComponentActivity() {
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                var gemini by remember(s.id) { mutableStateOf(s.aiDescription) }
-                if (gemini.isNotBlank() && gemini != text) {
+                val ai = remember { Describer.provider(this@MainActivity) }
+                var aiTexts by remember(s.id) { mutableStateOf(Describer.Provider.entries.associateWith { s.textBy(it) }) }
+                for ((p, t) in aiTexts) if (t.isNotBlank() && t != text) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
-                            Text("Gemini (on this phone)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                            Text(gemini, style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = { text = gemini }, modifier = Modifier.align(Alignment.End)) { Text("Use Gemini's") }
+                            Text("${p.label} (on this phone)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                            Text(t, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { text = t }, modifier = Modifier.align(Alignment.End)) { Text("Use ${p.label}'s") }
                         }
                     }
                 }
@@ -661,25 +673,25 @@ class MainActivity : ComponentActivity() {
                 TextButton(
                     enabled = !suggesting,
                     onClick = {
-                        if (Describer.apiKey(this@MainActivity).isEmpty()) {
-                            message = "Add your free Gemini API key in Settings first"; return@TextButton
+                        if (!Describer.ready(this@MainActivity)) {
+                            message = "Add your ${ai.label} API key in Settings first"; return@TextButton
                         }
                         suggesting = true
                         val app = applicationContext
                         worker.execute {
                             val r = runCatching {
                                 val bmp = Images.decode(StickerStore.imageSource(app, s), 512) ?: error("Can't read the image")
-                                Describer.describe(app, bmp).also { StickerStore.setAiDescription(app, s.id, it, fillEmpty = false) }
+                                Describer.describe(app, bmp).also { StickerStore.setAiDescription(app, s.id, it, fillEmpty = false, provider = ai) }
                             }
                             runOnUiThread {
                                 suggesting = false
-                                r.onSuccess { gemini = it; if (text.isBlank()) text = it }.onFailure { message = "Gemini: ${it.message}" }
+                                r.onSuccess { aiTexts = aiTexts + (ai to it); if (text.isBlank()) text = it }.onFailure { message = "${ai.label}: ${it.message}" }
                             }
                         }
                     },
                 ) {
                     Icon(Icons.Filled.Create, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                    Text(if (suggesting) "Asking Gemini…" else "Suggest with Gemini")
+                    Text(if (suggesting) "Asking ${ai.label}…" else "Suggest with ${ai.label}")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { confirm = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
@@ -712,9 +724,11 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
-                    Text("New in 0.3.0", fontWeight = FontWeight.SemiBold)
+                    Text("New in 0.3.2", fontWeight = FontWeight.SemiBold)
+                    Text("• Describe with Claude: ⋮ → Settings → Describe with → Claude, then paste your own Claude API key (platform.claude.com, paid per use).")
+                    Text("• Each AI's text is kept separately beside yours: Show descriptions lists Gemini's and Claude's, to compare.")
+                    Text("• Gemini now uses Flash-Lite by default: its free tier allows about 500 stickers a day.")
                     Text("• Copy all into the app (⋮ menu): your stickers stay even if WhatsApp deletes them.")
-                    Text("• Describe all with Gemini (⋮ menu): Gemini's text goes beside yours, to compare. Show descriptions lists both.")
                 }
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
@@ -738,7 +752,7 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        "Your stickers and descriptions stay on this phone. The internet is used only for Describe with Gemini, with your own key.",
+                        "Your stickers and descriptions stay on this phone. The internet is used only when you describe stickers with Gemini or Claude, with your own key.",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
