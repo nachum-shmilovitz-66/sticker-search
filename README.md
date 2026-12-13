@@ -42,8 +42,10 @@ keyboard that searches it.
      `gemini-flash-lite-latest`, allows about 500 stickers a day; `gemini-flash-latest` is better
      but free keys get only about 20 a day.
    - **Claude**: a key from platform.claude.com, paid per use from your Console credits (a claude.ai
-     subscription doesn't include API use). The default model is `claude-opus-5-5`, roughly $4 per
-     1,000 stickers; `claude-haiku-5-5` is about $0.10 per 1,000 and `claude-sonnet-5-5` about $2.
+     subscription doesn't include API use). Pick the model from the list in Settings, which shows
+     each one's price and an estimate per 1,000 stickers and for your library (roughly: Haiku 5.5
+     $0.16, Sonnet 5.5 $3.20, Opus 5.5 $6.40, Fable 5.2 $12.80 per 1,000). Describe all with Claude
+     shows the estimated cost and asks first.
 
    Only the sticker images are sent, to Google or Anthropic, and only when you tap Describe or
    Suggest. **Describe all** (⋮ menu) also describes stickers that already have a description:

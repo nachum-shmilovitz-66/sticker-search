@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
     private class Work(val title: String, val done: Int, val total: Int)
     private var work by mutableStateOf<Work?>(null)
     private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Stickers waiting for the user to confirm a paid Describe all (Claude); 0 when not asking. */
+    private var askDescribe by mutableStateOf(0)
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
     private class Problem(val title: String, val detail: String, val action: String, val fix: () -> Unit)
@@ -164,7 +166,7 @@ class MainActivity : ComponentActivity() {
      * its own field beside the description (never replacing it) so they can be compared; a sticker
      * without a description gets it as its description too. Stopping and starting again carries on.
      */
-    private fun describeAll() {
+    private fun describeAll(confirmed: Boolean = false) {
         if (work != null) return
         val p = Describer.provider(this)
         if (!Describer.ready(this)) {
@@ -174,6 +176,7 @@ class MainActivity : ComponentActivity() {
         }
         val todo = StickerStore.all(this).filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
         if (todo.isEmpty()) { message = "${p.label} has described every sticker"; return }
+        if (p == Describer.Provider.CLAUDE && !confirmed) { askDescribe = todo.size; return } // it costs money: ask first
         val pause = Describer.pauseMs(p, Describer.model(this))
         val title = "Describing with ${p.label}"
         stopWork.set(false)
@@ -450,6 +453,27 @@ class MainActivity : ComponentActivity() {
             )
         }
         if (showAbout) AboutDialog { showAbout = false }
+        if (askDescribe > 0) {
+            val id = Describer.claudeModel(this)
+            val m = ClaudeDescriber.model(id)
+            AlertDialog(
+                onDismissRequest = { askDescribe = 0 },
+                title = { Text("Describe $askDescribe stickers with Claude?") },
+                text = {
+                    Text(
+                        (if (m != null) "Model: ${m.name}. Estimated cost: ${ClaudeDescriber.money(m.cost(askDescribe))}, charged to your Claude API account. "
+                        else "Model: $id. ") + "You can stop at any time; Describe carries on later. Change the model in Settings."
+                    )
+                },
+                confirmButton = { TextButton(onClick = { askDescribe = 0; describeAll(confirmed = true) }) { Text("Describe") } },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { askDescribe = 0; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }) { Text("Settings") }
+                        TextButton(onClick = { askDescribe = 0 }) { Text("Cancel") }
+                    }
+                },
+            )
+        }
         if (confirmCopy) AlertDialog(
             onDismissRequest = { confirmCopy = false },
             title = { Text("Copy $linkedCount stickers into the app?") },
@@ -724,6 +748,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.3", fontWeight = FontWeight.SemiBold)
+                    Text("• Settings: pick the Claude model from a list with prices. Describe all with Claude shows the estimated cost first.")
                     Text("New in 0.3.2", fontWeight = FontWeight.SemiBold)
                     Text("• Describe with Claude: ⋮ → Settings → Describe with → Claude, then paste your own Claude API key (platform.claude.com, paid per use).")
                     Text("• Each AI's text is kept separately beside yours: Show descriptions lists Gemini's and Claude's, to compare.")

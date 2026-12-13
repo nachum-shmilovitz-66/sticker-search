@@ -37,6 +37,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -193,13 +194,42 @@ class SettingsActivity : ComponentActivity() {
                     )
                     KeyField("Claude API key", Describer.claudeKey(this@SettingsActivity)) { Describer.setClaudeKey(this@SettingsActivity, it) }
                     var cModel by remember { mutableStateOf(Describer.claudeModel(this@SettingsActivity)) }
-                    OutlinedTextField(
-                        value = cModel,
-                        onValueChange = { cModel = it; Describer.setClaudeModel(this@SettingsActivity, it) },
-                        label = { Text("Claude model") },
-                        supportingText = { Text("Default: ${ClaudeDescriber.DEFAULT_MODEL}, the most capable (~\$4 per 1,000 stickers). claude-haiku-5-5 costs ~\$0.10 per 1,000; claude-sonnet-5-5 ~\$2.") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    val todo = remember { StickerStore.all(this@SettingsActivity).count { it.claudeDescription.isBlank() } }
+                    Text(
+                        "Claude model · prices per million tokens (in / out), and an estimate for describing stickers",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    )
+                    val options = ClaudeDescriber.MODELS + listOfNotNull(
+                        if (ClaudeDescriber.model(cModel) == null) ClaudeDescriber.Model(cModel, cModel, 0.0, 0.0, "Price unknown") else null
+                    )
+                    for (m in options) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { cModel = m.id; Describer.setClaudeModel(this@SettingsActivity, m.id) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = cModel == m.id, onClick = { cModel = m.id; Describer.setClaudeModel(this@SettingsActivity, m.id) })
+                            Column(Modifier.weight(1f)) {
+                                Text("${m.name} · ${m.note}", style = MaterialTheme.typography.bodyLarge)
+                                if (m.inPerM > 0) {
+                                    val forAll = if (todo > 0) " · ${ClaudeDescriber.money(m.cost(todo))} for your $todo" else ""
+                                    Text(
+                                        "${ClaudeDescriber.price(m.inPerM)} / ${ClaudeDescriber.price(m.outPerM)} · ${ClaudeDescriber.money(m.cost(1000))} per 1,000 stickers$forAll",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Estimates assume about ${ClaudeDescriber.TOKENS_IN} tokens in and ${ClaudeDescriber.TOKENS_OUT} out per sticker; " +
+                            "your Console's Usage page shows the real cost. Try one sticker with Suggest first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Row(Modifier.padding(horizontal = 8.dp)) {
                         TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.claude.com/settings/keys"))) }) { Text("Get a key") }

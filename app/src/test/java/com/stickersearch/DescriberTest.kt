@@ -87,6 +87,19 @@ class DescriberTest {
         assertEquals("gemini key kept", "g", Describer.apiKey(ctx))
     }
 
+    @Test fun claudeModelsAreListedWithPrices() {
+        assertTrue(ClaudeDescriber.model(ClaudeDescriber.DEFAULT_MODEL) != null)
+        val haiku = ClaudeDescriber.model("claude-haiku-5-5")!!
+        assertEquals("about \$0.16", ClaudeDescriber.money(haiku.cost(1000)))
+        assertEquals("about \$6.40", ClaudeDescriber.money(ClaudeDescriber.model("claude-opus-5-5")!!.cost(1000)))
+        assertEquals("about \$21.28", ClaudeDescriber.money(ClaudeDescriber.model("claude-opus-5-5")!!.cost(3325)))
+        assertEquals("\$0.10", ClaudeDescriber.price(0.1))
+        assertEquals("\$1,234", ClaudeDescriber.price(1234.4))
+        assertEquals("under \$0.01", ClaudeDescriber.money(haiku.cost(1)))
+        val prices = ClaudeDescriber.MODELS.map { it.cost(1) }
+        assertEquals("cheapest first", prices.sorted(), prices)
+    }
+
     @Test fun pacingFollowsTheModel() {
         assertEquals(4_500L, Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-lite-latest"))
         assertTrue(Describer.pauseMs(Describer.Provider.GEMINI, "gemini-flash-latest") >= 12_000L)

@@ -21,6 +21,38 @@ import java.time.Duration
 object ClaudeDescriber {
     const val DEFAULT_MODEL = "claude-opus-5-5"
 
+    /** A Claude model the user can pick, with its price in US dollars per million tokens. */
+    data class Model(val id: String, val name: String, val inPerM: Double, val outPerM: Double, val note: String) {
+        /** Estimated cost of describing [count] stickers. */
+        fun cost(count: Int): Double = count * (TOKENS_IN * inPerM + TOKENS_OUT * outPerM) / 1_000_000
+    }
+
+    /** Rough tokens per sticker: a 512 px image plus the prompt in, one line plus brief thinking out. */
+    const val TOKENS_IN = 600
+    const val TOKENS_OUT = 200
+
+    /** Cheapest first. Prices from Anthropic's price list (December 2026). */
+    val MODELS = listOf(
+        Model("claude-haiku-5-5", "Haiku 5.5", 0.10, 0.50, "Cheapest and fastest"),
+        Model("claude-sonnet-5-5", "Sonnet 5.5", 2.0, 10.0, "Balanced"),
+        Model("claude-opus-5-5", "Opus 5.5", 4.0, 20.0, "Very capable"),
+        Model("claude-fable-5-2", "Fable 5.2", 8.0, 40.0, "Most capable, most expensive"),
+    )
+
+    fun model(id: String): Model? = MODELS.firstOrNull { it.id == id }
+
+    /** "about $0.16", "about $12.80", "about $1,234", "under $0.01". */
+    fun money(d: Double): String = when {
+        d < 0.01 -> "under \$0.01"
+        else -> "about " + price(d)
+    }
+
+    /** "$0.10", "$12.80", "$1,234". */
+    fun price(d: Double): String = when {
+        d < 100 -> "\$" + String.format(java.util.Locale.US, "%.2f", d)
+        else -> "\$" + String.format(java.util.Locale.US, "%,.0f", d)
+    }
+
     /** Models that take server-side refusal fallbacks (the API reroutes a refused request). */
     private val FALLBACK_MODELS = setOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1")
 
