@@ -215,7 +215,30 @@ class StickerStoreTest {
         assertEquals(0, StickerStore.search(ctx, "goodbye").size)
     }
 
-    @Test fun unreadableIndexIsKeptAside() {
+    @Test fun clearEmptiesLibraryButNeverTouchesWhatsApp() {
+        StickerStore.add(ctx, bytes("a"), false, "webp", "mine")
+        val wa = File(ctx.filesDir, "wa.webp").apply { writeBytes(bytes("wa")) } // stands in for WhatsApp's file
+        StickerStore.addLinked(ctx, listOf(src("STK-9.webp")))
+        File(ctx.filesDir, "descriptions.json").writeText("""{"STK-9.webp":"ready"}""")
+        File(ctx.filesDir, "favourites.txt").writeText("STK-9.webp")
+        assertEquals(2, StickerStore.clear(ctx, forgetReady = false))
+        assertTrue(StickerStore.all(ctx).isEmpty())
+        assertTrue(StickerStore.dir(ctx).listFiles().orEmpty().isEmpty())
+        assertTrue(wa.isFile)
+        assertTrue(StickerStore.hasReadyDescriptions(ctx))
+        StickerStore.resetForTests()
+        assertTrue("stays empty after reload", StickerStore.all(ctx).isEmpty())
+        // Added again: the ready description comes back unless it was forgotten.
+        StickerStore.addLinked(ctx, listOf(src("STK-9.webp")))
+        assertEquals("ready", StickerStore.all(ctx).single().description)
+        StickerStore.clear(ctx, forgetReady = true)
+        assertFalse(StickerStore.hasReadyDescriptions(ctx))
+        assertTrue("favourites list kept", File(ctx.filesDir, "favourites.txt").isFile)
+        StickerStore.addLinked(ctx, listOf(src("STK-9.webp")))
+        assertEquals("", StickerStore.all(ctx).single().description)
+    }
+
+        @Test fun unreadableIndexIsKeptAside() {
         File(ctx.filesDir, "stickers.json").writeText("{ not json")
         assertTrue(StickerStore.all(ctx).isEmpty())
         assertTrue(ctx.filesDir.listFiles()!!.any { it.name.startsWith("stickers.broken-") })

@@ -299,6 +299,26 @@ object StickerStore {
         load(ctx).firstOrNull { it.id == id }?.let { it.description = description.trim(); save(ctx) }
     }
 
+    /**
+     * Empties the library: deletes the app's own sticker files and forgets every link.
+     * WhatsApp's files are never touched. With [forgetReady], also deletes the computer's
+     * descriptions file, so stickers added again start without descriptions. Returns how many
+     * stickers were removed.
+     */
+    @Synchronized
+    fun clear(ctx: Context, forgetReady: Boolean): Int {
+        val list = load(ctx)
+        val n = list.size
+        dir(ctx).listFiles()?.forEach { it.delete() }
+        list.clear()
+        save(ctx)
+        if (forgetReady) File(ctx.filesDir, "descriptions.json").delete()
+        return n
+    }
+
+    /** Whether the computer's descriptions file (filled in when stickers are added) is present. */
+    fun hasReadyDescriptions(ctx: Context): Boolean = File(ctx.filesDir, "descriptions.json").isFile
+
     @Synchronized
     fun delete(ctx: Context, id: String) {
         val list = load(ctx)

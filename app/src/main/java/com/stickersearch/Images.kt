@@ -135,6 +135,8 @@ object Images {
         null
     }
 
+    fun evictAll() = cache.evictAll()
+
     fun evict(file: String) {
         cache.snapshot().keys.filter { it.startsWith("$file@") }.forEach { cache.remove(it) }
     }

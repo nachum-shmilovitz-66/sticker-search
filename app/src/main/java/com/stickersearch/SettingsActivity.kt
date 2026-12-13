@@ -35,6 +35,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +87,7 @@ class SettingsActivity : ComponentActivity() {
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
         var pendingDescriptions by remember { mutableStateOf<Map<String, String>?>(null) }
+        var confirmClear by remember { mutableStateOf(false) }
         val stamp = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date()) }
 
         val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -190,6 +193,7 @@ class SettingsActivity : ComponentActivity() {
                 Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
                 Action("Export Gemini's descriptions", "The texts Gemini wrote on this phone, same format, to compare") { exportGemini.launch("descriptions-gemini-$stamp.json") }
                 Action("Import descriptions", "From a descriptions JSON file, matched by file name") { importDesc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                Action("Remove all stickers", "Start over with an empty library. WhatsApp's own files are never touched.") { confirmClear = true }
 
                 Divider()
                 Section("Diagnostics")
@@ -200,6 +204,38 @@ class SettingsActivity : ComponentActivity() {
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
+        }
+
+        if (confirmClear) {
+            val count = remember { StickerStore.all(this).size }
+            val hasReady = remember { StickerStore.hasReadyDescriptions(this) }
+            var forgetReady by remember { mutableStateOf(true) }
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Remove all $count stickers?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your library is emptied: copied stickers are deleted and links are forgotten. Their descriptions and Gemini's texts go too. WhatsApp's stickers stay in WhatsApp, so you can add them again.")
+                        Text("This can't be undone. To keep the descriptions, tap Cancel and use Export descriptions or Back up first.", fontWeight = FontWeight.SemiBold)
+                        if (hasReady) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = forgetReady, onCheckedChange = { forgetReady = it })
+                            Text("Also delete the computer's descriptions, so stickers added again start without any", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmClear = false
+                            val n = StickerStore.clear(this, forgetReady)
+                            Images.evictAll()
+                            message = "Removed $n stickers. Add them again with Add stickers → Choose from WhatsApp."
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove all") }
+                },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            )
         }
 
         pendingDescriptions?.let { map ->

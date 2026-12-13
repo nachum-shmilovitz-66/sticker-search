@@ -64,7 +64,9 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 - **Describe with Gemini**: your API key and model.
 - **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
   still need a description (to describe on a computer), export and import descriptions,
-  export Gemini's descriptions.
+  export Gemini's descriptions, and **Remove all stickers** to start over (WhatsApp's files
+  are never touched; optionally also forgets the computer's descriptions so stickers added
+  again start without any).
 
 ## Privacy and security
 
