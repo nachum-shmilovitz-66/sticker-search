@@ -107,9 +107,13 @@ object Backup {
         return names.length()
     }
 
-    fun writeDescriptions(ctx: Context, out: OutputStream): Int {
+    /** {name: description} for every described sticker; with [gemini], Gemini's texts instead. */
+    fun writeDescriptions(ctx: Context, out: OutputStream, gemini: Boolean = false): Int {
         val o = JSONObject()
-        for (s in StickerStore.all(ctx)) if (s.description.isNotBlank()) o.put(StickerStore.descriptionKey(s), s.description)
+        for (s in StickerStore.all(ctx)) {
+            val d = if (gemini) s.aiDescription else s.description
+            if (d.isNotBlank()) o.put(StickerStore.descriptionKey(s), d)
+        }
         out.bufferedWriter().use { it.write(o.toString(1)) }
         return o.length()
     }

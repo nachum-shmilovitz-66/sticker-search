@@ -92,7 +92,7 @@ object WhatsAppFolder {
     fun markSynced(ctx: Context) = prefs(ctx).edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply()
 
     /** Stickers changed in WhatsApp since the last sync that aren't in the library yet. */
-    fun newSince(ctx: Context, entries: List<Entry>, linked: Set<String> = StickerStore.linkedSources(ctx)): List<Entry> {
+    fun newSince(ctx: Context, entries: List<Entry>, linked: Set<String> = StickerStore.haveKeys(ctx, entries)): List<Entry> {
         val since = lastSync(ctx)
         return entries.filter { it.modified > since && it.key !in linked }
     }

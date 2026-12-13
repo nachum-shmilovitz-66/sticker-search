@@ -137,6 +137,26 @@ class BackupTest {
         assertEquals(null, Backup.readLimited(ByteArrayInputStream(ByteArray(11)), 10))
     }
 
+    @Test fun geminiDescriptionsExportSeparately() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "mine")!!
+        StickerStore.setAiDescription(ctx, s.id, "gemini")
+        val mine = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it) }
+        val gem = ByteArrayOutputStream().also { Backup.writeDescriptions(ctx, it, gemini = true) }
+        assertEquals("mine", JSONObject(mine.toString()).getString(s.file))
+        assertEquals("gemini", JSONObject(gem.toString()).getString(s.file))
+    }
+
+    @Test fun backupKeepsNameAndGeminiText() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "mine")!!
+        StickerStore.setAiDescription(ctx, s.id, "gemini")
+        val out = ByteArrayOutputStream().also { Backup.write(ctx, it) }
+        ctx.filesDir.deleteRecursively(); ctx.filesDir.mkdirs(); StickerStore.resetForTests()
+        Backup.restore(ctx, ByteArrayInputStream(out.toByteArray()))
+        val r = StickerStore.all(ctx).single()
+        assertEquals("mine", r.description)
+        assertEquals("gemini", r.aiDescription)
+    }
+
     @Test fun descriptionsRoundTrip() {
         StickerStore.add(ctx, bytes("a"), false, "webp", "one")
         StickerStore.add(ctx, bytes("b"), false, "webp", "")

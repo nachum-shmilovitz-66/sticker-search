@@ -136,6 +136,85 @@ class StickerStoreTest {
         assertEquals("content://com.stickersearch.stickers/w/${linked.id}.webp", StickerStore.uri(linked).toString())
     }
 
+    // ---- copying linked stickers into the app (0.3.0) ----
+
+    @Test fun copyLinkedKeepsDescriptionNameAndUses() {
+        StickerStore.addLinked(ctx, listOf(src("STK-1.webp")))
+        val l = StickerStore.all(ctx).single()
+        StickerStore.setDescription(ctx, l.id, "שלום · hello")
+        StickerStore.setAiDescription(ctx, l.id, "gemini text")
+        StickerStore.markUsed(ctx, l.id)
+        assertEquals(StickerStore.CopyResult.COPIED, StickerStore.copyLinked(ctx, l.id, bytes("x"), false, "webp"))
+        val c = StickerStore.all(ctx).single()
+        assertFalse(c.linked)
+        assertEquals("STK-1.webp", c.name)
+        assertEquals("STK-1.webp", StickerStore.descriptionKey(c))
+        assertEquals("שלום · hello", c.description)
+        assertEquals("gemini text", c.aiDescription)
+        assertEquals(1, c.uses)
+        assertTrue(File(StickerStore.dir(ctx), c.file).readBytes().contentEquals(bytes("x")))
+        assertEquals("content://${StickerStore.AUTHORITY}/s/${c.file}", StickerStore.uri(c).toString())
+        // survives a reload
+        StickerStore.resetForTests()
+        assertEquals("STK-1.webp", StickerStore.all(ctx).single().name)
+    }
+
+    @Test fun copyLinkedMergesSameImageAndIgnoresUnknown() {
+        val own = StickerStore.add(ctx, bytes("same"), false, "webp")!!
+        StickerStore.addLinked(ctx, listOf(src("STK-2.webp")))
+        val l = StickerStore.all(ctx).first { it.linked }
+        StickerStore.setDescription(ctx, l.id, "from link")
+        assertEquals(StickerStore.CopyResult.MERGED, StickerStore.copyLinked(ctx, l.id, bytes("same"), false, "webp"))
+        assertEquals(listOf(own.id), StickerStore.all(ctx).map { it.id })
+        assertEquals("from link", StickerStore.all(ctx).single().description)
+        assertEquals(StickerStore.CopyResult.GONE, StickerStore.copyLinked(ctx, "nope", bytes("y"), false, "webp"))
+        assertEquals(StickerStore.CopyResult.GONE, StickerStore.copyLinked(ctx, own.id, bytes("y"), false, "webp"))
+    }
+
+    @Test fun copiedStickersAreNotAddedAgainFromWhatsApp() {
+        StickerStore.addLinked(ctx, listOf(src("STK-3.webp")))
+        StickerStore.copyLinked(ctx, StickerStore.all(ctx).single().id, bytes("x"), false, "webp")
+        assertEquals(0, StickerStore.addLinked(ctx, listOf(src("STK-3.webp"))))
+        val e = WhatsAppFolder.Entry(android.net.Uri.parse(src("STK-3.webp")), "STK-3.webp", Long.MAX_VALUE, false)
+        val other = WhatsAppFolder.Entry(android.net.Uri.parse(src("STK-4.webp")), "STK-4.webp", Long.MAX_VALUE, false)
+        assertEquals(setOf(e.key), StickerStore.haveKeys(ctx, listOf(e, other)))
+        assertEquals(listOf(other.key), WhatsAppFolder.newSince(ctx, listOf(e, other)).map { it.key })
+    }
+
+    @Test fun descriptionFilesMatchCopiedStickersByWhatsAppName() {
+        StickerStore.addLinked(ctx, listOf(src("STK-5.webp")))
+        StickerStore.copyLinked(ctx, StickerStore.all(ctx).single().id, bytes("x"), false, "webp")
+        assertEquals(1, StickerStore.applyDescriptions(ctx, mapOf("STK-5.webp" to "חתול · cat"), replace = false))
+        assertEquals("חתול · cat", StickerStore.all(ctx).single().description)
+    }
+
+    // ---- Gemini's text beside the description ----
+
+    @Test fun geminiTextNeverReplacesADescription() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "mine")!!
+        StickerStore.setAiDescription(ctx, s.id, " gemini ")
+        val r = StickerStore.get(ctx, s.id)!!
+        assertEquals("mine", r.description)
+        assertEquals("gemini", r.aiDescription)
+    }
+
+    @Test fun geminiTextFillsAnEmptyDescriptionUnlessAskedNotTo() {
+        val a = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        val b = StickerStore.add(ctx, bytes("b"), false, "webp")!!
+        StickerStore.setAiDescription(ctx, a.id, "dog")
+        StickerStore.setAiDescription(ctx, b.id, "cat", fillEmpty = false)
+        assertEquals("dog", StickerStore.get(ctx, a.id)!!.description)
+        assertEquals("", StickerStore.get(ctx, b.id)!!.description)
+    }
+
+    @Test fun searchFindsGeminiWordsToo() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "שלום")!!
+        StickerStore.setAiDescription(ctx, s.id, "waving hello")
+        assertEquals(1, StickerStore.search(ctx, "waving").size)
+        assertEquals(1, StickerStore.search(ctx, "שלום").size)
+        assertEquals(0, StickerStore.search(ctx, "goodbye").size)
+    }
+
     @Test fun unreadableIndexIsKeptAside() {
         File(ctx.filesDir, "stickers.json").writeText("{ not json")
         assertTrue(StickerStore.all(ctx).isEmpty())

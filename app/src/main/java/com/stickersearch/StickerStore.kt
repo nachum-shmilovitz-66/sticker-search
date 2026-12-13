@@ -20,6 +20,10 @@ data class Sticker(
     val hash: String,
     /** Document URI of a sticker linked in place in WhatsApp's folder; empty for copied files. */
     val source: String = "",
+    /** WhatsApp's file name (STK-….webp) of a sticker copied from WhatsApp; empty otherwise. */
+    val name: String = "",
+    /** Gemini's description, written on the phone. Kept beside [description], never replacing it. */
+    var aiDescription: String = "",
 ) {
     val linked get() = source.isNotEmpty()
     val isWebp get() = linked || file.endsWith(".webp")
@@ -58,16 +62,72 @@ object StickerStore {
     @Synchronized
     fun linkedSources(ctx: Context): Set<String> = load(ctx).mapNotNullTo(HashSet()) { it.source.ifEmpty { null } }
 
+    /** WhatsApp file names of stickers already copied into the app. */
+    @Synchronized
+    fun copiedNames(ctx: Context): Set<String> = load(ctx).mapNotNullTo(HashSet()) { it.name.ifEmpty { null } }
+
+    /** Keys of the WhatsApp folder entries already in the library, linked or copied. */
+    fun haveKeys(ctx: Context, entries: List<WhatsAppFolder.Entry>): Set<String> {
+        val linked = linkedSources(ctx)
+        val copied = copiedNames(ctx)
+        return entries.filter { it.key in linked || it.name in copied }.mapTo(HashSet(linked)) { it.key }
+    }
+
+    enum class CopyResult { COPIED, MERGED, GONE }
+
+    /**
+     * Turns a linked sticker into the app's own copy of [bytes] (already checked by
+     * Images.toSticker), so it stays even if WhatsApp deletes its file. Keeps the description,
+     * Gemini's text, use counts and WhatsApp's file name. If the same image is already copied,
+     * the two are merged.
+     */
+    @Synchronized
+    fun copyLinked(ctx: Context, id: String, bytes: ByteArray, animated: Boolean, ext: String): CopyResult {
+        val list = load(ctx)
+        val i = list.indexOfFirst { it.id == id }
+        if (i < 0 || !list[i].linked) return CopyResult.GONE
+        val s = list[i]
+        val hash = sha1(bytes)
+        val twin = list.firstOrNull { !it.linked && it.hash == hash }
+        if (twin != null) {
+            if (twin.description.isBlank()) twin.description = s.description
+            if (twin.aiDescription.isBlank()) twin.aiDescription = s.aiDescription
+            twin.uses = maxOf(twin.uses, s.uses); twin.lastUsed = maxOf(twin.lastUsed, s.lastUsed)
+            list.removeAt(i)
+            save(ctx)
+            return CopyResult.MERGED
+        }
+        val safeExt = if (ext == "png") "png" else "webp"
+        val file = "${s.id}.$safeExt"
+        File(dir(ctx), file).writeBytes(bytes)
+        list[i] = s.copy(file = file, animated = animated, hash = hash, source = "", name = sourceName(s.source))
+        save(ctx)
+        return CopyResult.COPIED
+    }
+
+    /**
+     * Stores Gemini's text for a sticker. With [fillEmpty], a sticker that has no description yet
+     * gets it as its description too, so it can be found; an existing description is never touched.
+     */
+    @Synchronized
+    fun setAiDescription(ctx: Context, id: String, text: String, fillEmpty: Boolean = true) {
+        val s = load(ctx).firstOrNull { it.id == id } ?: return
+        s.aiDescription = text.trim()
+        if (fillEmpty && s.description.isBlank()) s.description = s.aiDescription
+        save(ctx)
+    }
+
     /** Links stickers in WhatsApp's folder without copying them. Returns how many were new. */
     @Synchronized
     fun addLinked(ctx: Context, sources: List<String>): Int {
         val list = load(ctx)
         val have = list.mapNotNullTo(HashSet()) { it.source.ifEmpty { null } }
+        val copied = list.mapNotNullTo(HashSet()) { it.name.ifEmpty { null } }
         val known = readyDescriptions(ctx)
         var added = 0
         val now = System.currentTimeMillis()
         for (src in sources) {
-            if (!have.add(src)) continue
+            if (sourceName(src) in copied || !have.add(src)) continue
             val desc = known[sourceName(src)].orEmpty()
             list.add(Sticker(UUID.randomUUID().toString(), "", desc, false, now + added, 0, 0L, "", src))
             added++
@@ -110,7 +170,7 @@ object StickerStore {
     }
 
     /** The name a sticker goes by in description files: WhatsApp's file name, or our own file name. */
-    fun descriptionKey(s: Sticker): String = if (s.linked) sourceName(s.source) else s.file
+    fun descriptionKey(s: Sticker): String = if (s.linked) sourceName(s.source) else s.name.ifEmpty { s.file }
 
     /**
      * Applies {name: description} from a file (see [descriptionKey]). With [replace], existing
@@ -149,10 +209,11 @@ object StickerStore {
                 val h = sha1(r.bytes)
                 list.firstOrNull { it.hash == h }
             } else {
-                list.firstOrNull { it.linked && sourceName(it.source) == r.sourceName }
+                list.firstOrNull { (it.linked && sourceName(it.source) == r.sourceName) || (it.name.isNotEmpty() && it.name == r.sourceName) }
             }
             if (existing != null) {
                 if (existing.description.isBlank() && b.description.isNotBlank()) existing.description = b.description
+                if (existing.aiDescription.isBlank() && b.aiDescription.isNotBlank()) existing.aiDescription = b.aiDescription
                 existing.uses = maxOf(existing.uses, b.uses)
                 existing.lastUsed = maxOf(existing.lastUsed, b.lastUsed)
                 merged++
@@ -190,6 +251,8 @@ object StickerStore {
         lastUsed = o.optLong("lastUsed"),
         hash = o.optString("hash"),
         source = o.optString("source"),
+        name = o.optString("name"),
+        aiDescription = o.optString("aiDescription"),
     )
 
     @Synchronized
@@ -210,7 +273,7 @@ object StickerStore {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> SearchText.matches(s.description, words) }
+            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription, words) }
             .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
     }
 
@@ -287,6 +350,8 @@ object StickerStore {
                 .put("lastUsed", s.lastUsed)
                 .put("hash", s.hash)
                 .put("source", s.source)
+                .put("name", s.name)
+                .put("aiDescription", s.aiDescription)
             if (s.linked) o.put("sourceName", sourceName(s.source))
             arr.put(o)
         }

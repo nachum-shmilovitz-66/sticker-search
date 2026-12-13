@@ -13,8 +13,8 @@ android {
         // 28: ImageDecoder + InputMethodService.switchToPreviousInputMethod()
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
     }
 
     // Release key: ~/.android/sticker-search-release.jks (never in the repo). Its password comes

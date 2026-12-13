@@ -109,6 +109,10 @@ class SettingsActivity : ComponentActivity() {
             uri ?: return@rememberLauncherForActivityResult
             run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it)} descriptions" } }
         }
+        val exportGemini = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, gemini = true)} Gemini descriptions" } }
+        }
         val importDesc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri ?: return@rememberLauncherForActivityResult
             worker.execute {
@@ -170,7 +174,7 @@ class SettingsActivity : ComponentActivity() {
                     value = model,
                     onValueChange = { model = it; Describer.setModel(this@SettingsActivity, it) },
                     label = { Text("Model") },
-                    supportingText = { Text("Default: ${Describer.DEFAULT_MODEL}") },
+                    supportingText = { Text("Default: ${Describer.DEFAULT_MODEL}. Hit the free daily limit? Try gemini-flash-lite-latest.") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
@@ -184,6 +188,7 @@ class SettingsActivity : ComponentActivity() {
                 Action("Restore from backup", "Adds stickers from a backup; keeps what's already here") { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
                 Action("Export stickers without a description", "Their images and an empty descriptions.json, to describe on a computer") { exportTodo.launch("stickers-to-describe-$stamp.zip") }
                 Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
+                Action("Export Gemini's descriptions", "The texts Gemini wrote on this phone, same format, to compare") { exportGemini.launch("descriptions-gemini-$stamp.json") }
                 Action("Import descriptions", "From a descriptions JSON file, matched by file name") { importDesc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
 
                 Divider()

@@ -26,16 +26,25 @@ keyboard that searches it.
      sync that aren't in the library yet. Pick some and tap **Add**, or **Mark as seen**.
      The ⟳ button at the top and the "N new in WhatsApp" card open the same screen.
    - **Choose from WhatsApp**: every sticker in WhatsApp's folder, most recently used first,
-     with "Select my favourites". Linked stickers aren't copied.
+     with "Select my favourites". These are added as links to WhatsApp's files.
    - **From gallery or files**: any PNG, JPEG, GIF or WebP, converted to 512×512 WebP.
      Sharing images to Sticker Search does the same.
    The first WhatsApp visit asks for the folder
    `Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers`: tap "Use this folder".
+   - **Copy all into the app** (card, or ⋮ menu): turns the links into the app's own copies, so
+     they stay even if WhatsApp deletes its files, and backups include them. Descriptions,
+     use counts and WhatsApp's file names are kept; WhatsApp sync won't offer them again.
 3. Descriptions: tap a sticker to edit it (**Save & next** jumps to the next one without a
    description), or turn on **Show descriptions** to read and fix them as a list.
    **Describe** writes them for you with Google Gemini's free tier: create a free API key at
    aistudio.google.com and paste it in **⋮ → Settings**. Only the sticker images are sent to
    Google, and only when you tap Describe or "Suggest with Gemini".
+   **Describe all with Gemini** (⋮ menu) also describes stickers that already have a
+   description: Gemini's text is kept *beside* yours, never replacing it, so you can compare.
+   **Show descriptions** lists "Gemini: …" under each description where they differ, and the
+   editor has **Use Gemini's**. Search finds words in either text. Stopping, or hitting the free
+   daily limit, is fine: Describe carries on from where it stopped next time. **⋮ → Settings →
+   Export Gemini's descriptions** saves Gemini's texts in the same JSON format.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
    to your usual keyboard right away.
@@ -54,7 +63,8 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
 - **Describe with Gemini**: your API key and model.
 - **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
-  still need a description (to describe on a computer), export and import descriptions.
+  still need a description (to describe on a computer), export and import descriptions,
+  export Gemini's descriptions.
 
 ## Privacy and security
 

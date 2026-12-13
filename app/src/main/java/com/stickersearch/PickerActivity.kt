@@ -97,6 +97,7 @@ class PickerActivity : ComponentActivity() {
         LaunchedEffect(tree) {
             val t = tree ?: return@LaunchedEffect
             entries = withContext(Dispatchers.IO) { runCatching { WhatsAppFolder.list(this@PickerActivity, t) }.getOrNull() ?: emptyList() }
+            linked = StickerStore.haveKeys(this@PickerActivity, entries.orEmpty()) // copied ones count as added too
         }
 
         val all = entries.orEmpty()
@@ -138,7 +139,7 @@ class PickerActivity : ComponentActivity() {
                         val n = StickerStore.addLinked(this@PickerActivity, order)
                         WhatsAppFolder.markSynced(this@PickerActivity)
                         Toast.makeText(this@PickerActivity, "Added $n stickers", Toast.LENGTH_SHORT).show()
-                        linked = StickerStore.linkedSources(this@PickerActivity)
+                        linked = StickerStore.haveKeys(this@PickerActivity, all)
                         selected = emptySet()
                         finish()
                     }, modifier = Modifier.padding(end = 8.dp)) { Text(if (selected.isEmpty()) "Add" else "Add ${selected.size}") }

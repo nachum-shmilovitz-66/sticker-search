@@ -106,8 +106,10 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf<String?>(null)
     private var problems by mutableStateOf<List<Problem>>(emptyList())
     private var pendingShare by mutableStateOf<List<Uri>?>(null)
-    private var describing by mutableStateOf<Pair<Int, Int>?>(null)   // done, total
-    private val stopDescribing = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** A long job running in the background (describing or copying), shown as a progress card. */
+    private class Work(val title: String, val done: Int, val total: Int)
+    private var work by mutableStateOf<Work?>(null)
+    private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
     private class Problem(val title: String, val detail: String, val action: String, val fix: () -> Unit)
@@ -156,44 +158,83 @@ class MainActivity : ComponentActivity() {
         problems = list
     }
 
-    /** Describes every sticker without a description with Gemini, one by one, in the background. */
+    /**
+     * Asks Gemini to describe every sticker that has no Gemini text yet, one by one in the
+     * background: stickers without a description first. Gemini's text is stored beside the
+     * existing description (never replacing it) so the two can be compared; a sticker without
+     * a description gets Gemini's as its description too. Stopping and starting again carries on.
+     */
     private fun describeAll() {
+        if (work != null) return
         if (Describer.apiKey(this).isEmpty()) {
             message = "Add your free Gemini API key in Settings first"
             startActivity(Intent(this, SettingsActivity::class.java))
             return
         }
-        val todo = StickerStore.all(this).filter { it.description.isBlank() }
-        if (todo.isEmpty()) return
-        stopDescribing.set(false)
-        describing = 0 to todo.size
+        val todo = StickerStore.all(this).filter { it.aiDescription.isBlank() }.sortedBy { it.description.isNotBlank() }
+        if (todo.isEmpty()) { message = "Gemini has described every sticker"; return }
+        stopWork.set(false)
+        work = Work("Describing with Gemini", 0, todo.size)
         val app = applicationContext
         worker.execute {
             var done = 0; var error: String? = null
             loop@ for (s in todo) {
-                if (stopDescribing.get()) break
+                if (stopWork.get()) break
                 val bmp = Images.decode(StickerStore.imageSource(app, s), 512) ?: continue
                 var attempt = 0
                 while (true) {
                     try {
                         val d = Describer.describe(app, bmp)
-                        StickerStore.setDescription(app, s.id, d)
+                        StickerStore.setAiDescription(app, s.id, d)
                         done++
                         break
                     } catch (e: Describer.ApiException) {
                         // 429: free-tier rate limit. Wait and try again a few times.
-                        if (e.code == 429 && attempt++ < 3 && !stopDescribing.get()) { Thread.sleep(30_000L * attempt); continue }
-                        error = "Gemini: ${e.message} (${e.code})"; break@loop
+                        if (e.code == 429 && attempt++ < 3 && !stopWork.get()) { Thread.sleep(30_000L * attempt); continue }
+                        error = if (e.code == 429) "Gemini's free limit reached after $done. Tap Describe later: it carries on from there."
+                            else "Gemini: ${e.message} (${e.code})"
+                        break@loop
                     } catch (e: Exception) {
                         error = "Couldn't reach Gemini: ${e.message ?: e.javaClass.simpleName}"; break@loop
                     }
                 }
                 val d = done
-                runOnUiThread { describing = d to todo.size; version++ }
+                runOnUiThread { work = Work("Describing with Gemini", d, todo.size); version++ }
                 Thread.sleep(4_500) // stay under the free tier's requests per minute
             }
-            val msg = error ?: "Described $done stickers"
-            runOnUiThread { describing = null; version++; message = msg }
+            val msg = error ?: "Gemini described $done stickers"
+            runOnUiThread { work = null; version++; message = msg }
+        }
+    }
+
+    /**
+     * Copies every linked sticker (a link to WhatsApp's folder) into the app's own storage, so
+     * the library no longer depends on WhatsApp keeping its files. Descriptions are kept.
+     */
+    private fun copyAll() {
+        if (work != null) return
+        val todo = StickerStore.all(this).filter { it.linked }
+        if (todo.isEmpty()) return
+        stopWork.set(false)
+        work = Work("Copying into the app", 0, todo.size)
+        val app = applicationContext
+        worker.execute {
+            var copied = 0; var failed = 0; var n = 0
+            for (s in todo) {
+                if (stopWork.get()) break
+                val c = try {
+                    app.contentResolver.openInputStream(Uri.parse(s.source))?.use { Backup.readLimited(it, MAX_IMPORT_BYTES.toLong()) }
+                        ?.let { Images.toSticker(it) }
+                } catch (e: Throwable) { null }
+                if (c == null) failed++
+                else if (StickerStore.copyLinked(app, s.id, c.bytes, c.animated, c.ext) != StickerStore.CopyResult.GONE) {
+                    copied++; Images.evict(s.source)
+                }
+                n++
+                if (n % 10 == 0 || n == todo.size) { val d = n; runOnUiThread { work = Work("Copying into the app", d, todo.size); version++ } }
+            }
+            val msg = "Copied $copied into the app" + if (failed > 0) " · $failed couldn't be read (gone from WhatsApp?)" else ""
+            runOnUiThread { work = null; version++; message = msg }
         }
     }
 
@@ -243,6 +284,11 @@ class MainActivity : ComponentActivity() {
 
         val all = remember(v) { StickerStore.all(this) }
         val untagged = all.count { it.description.isBlank() }
+        val linkedCount = all.count { it.linked }
+        val noGemini = all.count { it.aiDescription.isBlank() }
+        val hasKey = remember(v) { Describer.apiKey(this).isNotEmpty() }
+        var hideCopy by remember { mutableStateOf(false) }
+        var confirmCopy by remember { mutableStateOf(false) }
         val shown = remember(v, query, filter) {
             val base = if (query.isBlank()) all else StickerStore.search(this, query)
             when (filter) {
@@ -278,6 +324,8 @@ class MainActivity : ComponentActivity() {
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
+                                if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with Gemini") }, onClick = { menu = false; describeAll() })
                                 DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
                                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; showAbout = true })
@@ -307,11 +355,14 @@ class MainActivity : ComponentActivity() {
                 for (p in problems) {
                     item(span = { GridItemSpan(maxLineSpan) }) { ProblemCard(p) }
                 }
-                describing?.let { (done, total) ->
-                    item(span = { GridItemSpan(maxLineSpan) }) { DescribingCard(done, total) { stopDescribing.set(true) } }
+                work?.let { w ->
+                    item(span = { GridItemSpan(maxLineSpan) }) { WorkCard(w) { stopWork.set(true) } }
                 }
-                if (describing == null && untagged > 0 && all.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged) { describeAll() } }
+                if (work == null && linkedCount > 0 && !hideCopy) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { CopyCard(linkedCount, onCopy = { confirmCopy = true }, onLater = { hideCopy = true }) }
+                }
+                if (work == null && all.isNotEmpty() && (untagged > 0 || (hasKey && noGemini > 0))) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, noGemini) { describeAll() } }
                 }
                 if (all.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SetupCard(keyboardOn, all.isNotEmpty(), onAdd = { showAdd = true }, onHelp = { showHelp = true }) }
@@ -391,6 +442,13 @@ class MainActivity : ComponentActivity() {
             )
         }
         if (showAbout) AboutDialog { showAbout = false }
+        if (confirmCopy) AlertDialog(
+            onDismissRequest = { confirmCopy = false },
+            title = { Text("Copy $linkedCount stickers into the app?") },
+            text = { Text("Right now they're links to WhatsApp's sticker folder. Copies stay even if WhatsApp deletes its files, and backups include them. Descriptions are kept. Takes about ${(linkedCount * 30 + 1023) / 1024} MB.") },
+            confirmButton = { TextButton(onClick = { confirmCopy = false; copyAll() }) { Text("Copy") } },
+            dismissButton = { TextButton(onClick = { confirmCopy = false }) { Text("Cancel") } },
+        )
     }
 
     @Composable
@@ -429,13 +487,18 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DescribeCard(count: Int, onDescribe: () -> Unit) {
+    private fun DescribeCard(untagged: Int, noGemini: Int, onDescribe: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Create, null)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text("$count without a description", style = MaterialTheme.typography.titleSmall)
-                    Text("Write them with Gemini (free, your own key)", style = MaterialTheme.typography.bodySmall)
+                    if (untagged > 0) {
+                        Text("$untagged without a description", style = MaterialTheme.typography.titleSmall)
+                        Text("Write them with Gemini (free, your own key)", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("$noGemini not described by Gemini yet", style = MaterialTheme.typography.titleSmall)
+                        Text("Gemini's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 TextButton(onClick = onDescribe) { Text("Describe") }
             }
@@ -443,11 +506,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DescribingCard(done: Int, total: Int, onStop: () -> Unit) {
+    private fun WorkCard(w: Work, onStop: () -> Unit) {
+        val done = w.done; val total = w.total
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Describing $done of $total…", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text("${w.title}: $done of $total…", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = onStop) { Text("Stop") }
                 }
                 LinearProgressIndicator(progress = { if (total == 0) 0f else done / total.toFloat() }, modifier = Modifier.fillMaxWidth())
@@ -455,7 +519,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** List view: a sticker with its whole description, to read through and fix. */
+    @Composable
+    private fun CopyCard(count: Int, onCopy: () -> Unit, onLater: () -> Unit) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Star, null)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text("$count are links to WhatsApp's folder", style = MaterialTheme.typography.titleSmall)
+                    Text("Copy them into the app so they stay even if WhatsApp deletes them", style = MaterialTheme.typography.bodySmall)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onCopy) { Text("Copy all") }
+                    TextButton(onClick = onLater) { Text("Not now") }
+                }
+            }
+        }
+    }
+
+    /** List view: a sticker with its whole description (and Gemini's, if different), to read through and fix. */
     @Composable
     private fun DescriptionRow(s: Sticker, modifier: Modifier, onClick: () -> Unit) {
         Row(
@@ -467,7 +548,12 @@ class MainActivity : ComponentActivity() {
             if (s.description.isBlank()) {
                 Text("No description · tap to add", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
             } else {
-                Text(s.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(s.description, style = MaterialTheme.typography.bodyMedium)
+                    if (s.aiDescription.isNotBlank() && s.aiDescription != s.description) {
+                        Text("Gemini: ${s.aiDescription}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
             }
         }
     }
@@ -523,7 +609,7 @@ class MainActivity : ComponentActivity() {
                 Text("Add stickers", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 SheetItem(Icons.Filled.Refresh, "Sync with WhatsApp",
                     if (newCount == null) "Only stickers that are new since your last sync" else "$newCount new since your last sync", onSync)
-                SheetItem(Icons.Filled.Star, "Choose from WhatsApp", "All your WhatsApp stickers, most used first. Nothing is copied.", onWhatsApp)
+                SheetItem(Icons.Filled.Star, "Choose from WhatsApp", "All your WhatsApp stickers, most used first", onWhatsApp)
                 SheetItem(Icons.Filled.Add, "From gallery or files", "Images are turned into 512×512 stickers", onGallery)
             }
         }
@@ -561,6 +647,16 @@ class MainActivity : ComponentActivity() {
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                var gemini by remember(s.id) { mutableStateOf(s.aiDescription) }
+                if (gemini.isNotBlank() && gemini != text) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
+                            Text("Gemini (on this phone)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                            Text(gemini, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { text = gemini }, modifier = Modifier.align(Alignment.End)) { Text("Use Gemini's") }
+                        }
+                    }
+                }
                 var suggesting by remember(s.id) { mutableStateOf(false) }
                 TextButton(
                     enabled = !suggesting,
@@ -573,11 +669,11 @@ class MainActivity : ComponentActivity() {
                         worker.execute {
                             val r = runCatching {
                                 val bmp = Images.decode(StickerStore.imageSource(app, s), 512) ?: error("Can't read the image")
-                                Describer.describe(app, bmp)
+                                Describer.describe(app, bmp).also { StickerStore.setAiDescription(app, s.id, it, fillEmpty = false) }
                             }
                             runOnUiThread {
                                 suggesting = false
-                                r.onSuccess { text = it }.onFailure { message = "Gemini: ${it.message}" }
+                                r.onSuccess { gemini = it; if (text.isBlank()) text = it }.onFailure { message = "Gemini: ${it.message}" }
                             }
                         }
                     },
@@ -616,6 +712,9 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.0", fontWeight = FontWeight.SemiBold)
+                    Text("• Copy all into the app (⋮ menu): your stickers stay even if WhatsApp deletes them.")
+                    Text("• Describe all with Gemini (⋮ menu): Gemini's text goes beside yours, to compare. Show descriptions lists both.")
                 }
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
