@@ -123,6 +123,58 @@ class DescriberTest {
         Describer.describe(ctx, android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
     }
 
+    @Test fun everyProviderHasAPriceListCheapestFirst() {
+        for (p in Describer.Provider.entries) {
+            val list = Describer.models(p)
+            assertTrue(p.label, list.isNotEmpty())
+            val prices = list.map { it.inPerM + it.outPerM }
+            assertEquals("${p.label} cheapest first", prices.sorted(), prices)
+            assertTrue(list.all { Describer.validModel(it.id) })
+        }
+        assertTrue("Gemini default is listed", Describer.priceOf(Describer.Provider.GEMINI, Describer.DEFAULT_MODEL) != null)
+        assertTrue("OpenAI default is listed", Describer.priceOf(Describer.Provider.OPENAI, OpenAiDescriber.DEFAULT_MODEL) != null)
+    }
+
+    @Test fun openAiSettingsAndParallel() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(OpenAiDescriber.DEFAULT_MODEL, Describer.chosenModel(ctx, Describer.Provider.OPENAI))
+        Describer.setChosenModel(ctx, Describer.Provider.OPENAI, " my-model ")
+        assertEquals("my-model", Describer.openAiModel(ctx))
+        Describer.setProvider(ctx, Describer.Provider.OPENAI)
+        assertTrue(!Describer.ready(ctx))
+        Describer.setOpenAiKey(ctx, " sk-x ")
+        assertEquals("sk-x", Describer.key(ctx, Describer.Provider.OPENAI))
+        assertTrue(Describer.ready(ctx))
+        assertEquals(8, Describer.parallel(ctx, Describer.Provider.OPENAI))
+        assertTrue(Describer.pauseMs(Describer.Provider.OPENAI, "x") < 2_000L)
+        Describer.setChosenModel(ctx, Describer.Provider.GEMINI, "gemini-4-neon")
+        assertEquals("gemini-4-neon", Describer.model(ctx))
+    }
+
+    @Test fun openAiRequestAndReply() {
+        val body = OpenAiDescriber.requestBody("gpt-6-luna", byteArrayOf(1, 2, 3))
+        assertEquals("gpt-6-luna", body.getString("model"))
+        val parts = body.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        assertEquals(Describer.PROMPT, parts.getJSONObject(0).getString("text"))
+        assertTrue(parts.getJSONObject(1).getJSONObject("image_url").getString("url").startsWith("data:image/png;base64,"))
+        assertTrue("no temperature", !body.has("temperature"))
+        assertEquals("שלום, היי · hello, hi",
+            OpenAiDescriber.parseReply("""{"choices":[{"message":{"role":"assistant","content":"\"שלום, היי · hello, hi\"\n","refusal":null}}]}"""))
+    }
+
+    @Test(expected = Describer.NoDescriptionException::class)
+    fun openAiRefusalIsSkipped() {
+        OpenAiDescriber.parseReply("""{"choices":[{"message":{"content":null,"refusal":"I can't help with that."}}]}""")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun openAiWithoutKeyFails() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        Describer.setProvider(ctx, Describer.Provider.OPENAI)
+        Describer.setOpenAiKey(ctx, "")
+        Describer.describe(ctx, android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun describeWithoutKeyFails() {
         val ctx: Context = ApplicationProvider.getApplicationContext()

@@ -26,9 +26,15 @@ data class Sticker(
     var aiDescription: String = "",
     /** Claude's description, written on the phone. Kept beside the others, never replacing them. */
     var claudeDescription: String = "",
+    /** OpenAI's description, written on the phone. Kept beside the others, never replacing them. */
+    var openaiDescription: String = "",
 ) {
     /** What [p] wrote for this sticker, or "". */
-    fun textBy(p: Describer.Provider) = if (p == Describer.Provider.CLAUDE) claudeDescription else aiDescription
+    fun textBy(p: Describer.Provider) = when (p) {
+        Describer.Provider.GEMINI -> aiDescription
+        Describer.Provider.CLAUDE -> claudeDescription
+        Describer.Provider.OPENAI -> openaiDescription
+    }
 
     val linked get() = source.isNotEmpty()
     val isWebp get() = linked || file.endsWith(".webp")
@@ -98,6 +104,7 @@ object StickerStore {
             if (twin.description.isBlank()) twin.description = s.description
             if (twin.aiDescription.isBlank()) twin.aiDescription = s.aiDescription
             if (twin.claudeDescription.isBlank()) twin.claudeDescription = s.claudeDescription
+            if (twin.openaiDescription.isBlank()) twin.openaiDescription = s.openaiDescription
             twin.uses = maxOf(twin.uses, s.uses); twin.lastUsed = maxOf(twin.lastUsed, s.lastUsed)
             list.removeAt(i)
             save(ctx)
@@ -122,7 +129,11 @@ object StickerStore {
     ) {
         val s = load(ctx).firstOrNull { it.id == id } ?: return
         val t = text.trim()
-        if (provider == Describer.Provider.CLAUDE) s.claudeDescription = t else s.aiDescription = t
+        when (provider) {
+            Describer.Provider.GEMINI -> s.aiDescription = t
+            Describer.Provider.CLAUDE -> s.claudeDescription = t
+            Describer.Provider.OPENAI -> s.openaiDescription = t
+        }
         if (fillEmpty && s.description.isBlank()) s.description = t
         save(ctx)
     }
@@ -225,6 +236,7 @@ object StickerStore {
                 if (existing.description.isBlank() && b.description.isNotBlank()) existing.description = b.description
                 if (existing.aiDescription.isBlank() && b.aiDescription.isNotBlank()) existing.aiDescription = b.aiDescription
                 if (existing.claudeDescription.isBlank() && b.claudeDescription.isNotBlank()) existing.claudeDescription = b.claudeDescription
+                if (existing.openaiDescription.isBlank() && b.openaiDescription.isNotBlank()) existing.openaiDescription = b.openaiDescription
                 existing.uses = maxOf(existing.uses, b.uses)
                 existing.lastUsed = maxOf(existing.lastUsed, b.lastUsed)
                 merged++
@@ -265,6 +277,7 @@ object StickerStore {
         name = o.optString("name"),
         aiDescription = o.optString("aiDescription"),
         claudeDescription = o.optString("claudeDescription"),
+        openaiDescription = o.optString("openaiDescription"),
     )
 
     @Synchronized
@@ -285,7 +298,7 @@ object StickerStore {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription, words) }
+            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription + " " + s.openaiDescription, words) }
             .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
     }
 
@@ -385,6 +398,7 @@ object StickerStore {
                 .put("name", s.name)
                 .put("aiDescription", s.aiDescription)
                 .put("claudeDescription", s.claudeDescription)
+                .put("openaiDescription", s.openaiDescription)
             if (s.linked) o.put("sourceName", sourceName(s.source))
             arr.put(o)
         }

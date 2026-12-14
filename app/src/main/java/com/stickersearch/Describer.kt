@@ -12,9 +12,11 @@ import java.net.URL
 
 /**
  * Writes sticker descriptions with Google Gemini (free tier, the user's own API key from
- * aistudio.google.com) or Claude (the user's own API key, see [ClaudeDescriber]). Only the
- * sticker image is sent, and only when the user asks.
+ * aistudio.google.com), Claude ([ClaudeDescriber]) or OpenAI ([OpenAiDescriber]), each with the
+ * user's own API key. Only the sticker image is sent, and only when the user asks.
  */
+typealias AiModel = ClaudeDescriber.Model
+
 object Describer {
     /** Flash-Lite: the free tier allows about 500 a day and 15 a minute (Flash: about 20 a day). */
     const val DEFAULT_MODEL = "gemini-flash-lite-latest"
@@ -22,12 +24,54 @@ object Describer {
     private const val KEY_CLAUDE = "claude_api_key"
     private const val KEY_CLAUDE_MODEL = "claude_model"
     private const val KEY_CLAUDE_PARALLEL = "claude_parallel"
+    private const val KEY_OPENAI = "openai_api_key"
+    private const val KEY_OPENAI_MODEL = "openai_model"
 
     /** Choices for how many stickers Claude describes at once. */
     val PARALLEL_CHOICES = listOf(4, 8, 16)
     const val DEFAULT_PARALLEL = 8
 
-    enum class Provider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude") }
+    enum class Provider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude"), OPENAI("OpenAI") }
+
+    /**
+     * Gemini models with an image input, cheapest first, from Google's price list (December 2026).
+     * Free keys can use the ones that say so; Flash-Lite allows the most a day.
+     */
+    val GEMINI_MODELS = listOf(
+        AiModel("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", 0.25, 1.50, "Free key OK"),
+        AiModel("gemini-flash-lite-latest", "Flash-Lite, newest", 0.30, 2.50, "Default · free key: about 500 a day"),
+        AiModel("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", 0.30, 2.50, "Free key OK"),
+        AiModel("gemini-3.8-flash", "Gemini 3.8 Flash", 1.50, 7.50, "Better · free key: few a day · half price until Dec 31"),
+        AiModel("gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50, "Free key OK"),
+        AiModel("gemini-4-neon", "Gemini 4 Neon", 3.0, 15.0, "Paid key only"),
+        AiModel("gemini-4-carbon", "Gemini 4 Carbon", 4.0, 20.0, "Paid key only · most capable"),
+    )
+
+    /** The price list for [p]. */
+    fun models(p: Provider): List<AiModel> = when (p) {
+        Provider.GEMINI -> GEMINI_MODELS
+        Provider.CLAUDE -> ClaudeDescriber.MODELS
+        Provider.OPENAI -> OpenAiDescriber.MODELS
+    }
+
+    /** The chosen model for [p], with its price if it's on the list. */
+    fun chosenModel(ctx: Context, p: Provider): String = when (p) {
+        Provider.GEMINI -> model(ctx)
+        Provider.CLAUDE -> claudeModel(ctx)
+        Provider.OPENAI -> openAiModel(ctx)
+    }
+    fun setChosenModel(ctx: Context, p: Provider, m: String) = when (p) {
+        Provider.GEMINI -> setModel(ctx, m)
+        Provider.CLAUDE -> setClaudeModel(ctx, m)
+        Provider.OPENAI -> setOpenAiModel(ctx, m)
+    }
+    fun priceOf(p: Provider, id: String): AiModel? = models(p).firstOrNull { it.id == id }
+
+    fun key(ctx: Context, p: Provider): String = when (p) {
+        Provider.GEMINI -> apiKey(ctx)
+        Provider.CLAUDE -> claudeKey(ctx)
+        Provider.OPENAI -> openAiKey(ctx)
+    }
     private const val KEY_API = "gemini_api_key"
     private const val KEY_MODEL = "gemini_model"
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
@@ -61,18 +105,20 @@ object Describer {
     fun setClaudeKey(ctx: Context, key: String) = prefs(ctx).edit().putString(KEY_CLAUDE, key.trim()).apply()
     fun claudeModel(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE_MODEL, null)?.ifBlank { null } ?: ClaudeDescriber.DEFAULT_MODEL
     fun setClaudeModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_CLAUDE_MODEL, model.trim()).apply()
+    fun openAiKey(ctx: Context): String = prefs(ctx).getString(KEY_OPENAI, "").orEmpty()
+    fun setOpenAiKey(ctx: Context, key: String) = prefs(ctx).edit().putString(KEY_OPENAI, key.trim()).apply()
+    fun openAiModel(ctx: Context): String = prefs(ctx).getString(KEY_OPENAI_MODEL, null)?.ifBlank { null } ?: OpenAiDescriber.DEFAULT_MODEL
+    fun setOpenAiModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_OPENAI_MODEL, model.trim()).apply()
 
     /** Whether the chosen provider has a key. */
-    fun ready(ctx: Context): Boolean = when (provider(ctx)) {
-        Provider.GEMINI -> apiKey(ctx).isNotEmpty()
-        Provider.CLAUDE -> claudeKey(ctx).isNotEmpty()
-    }
+    fun ready(ctx: Context): Boolean = key(ctx, provider(ctx)).isNotEmpty()
 
     /**
-     * How many stickers to describe at once. Claude's limits are per account and generous, and
-     * most of the time is spent waiting for each answer; Gemini's free tier allows 15 a minute.
+     * How many stickers to describe at once. Claude's and OpenAI's limits are per paid account and
+     * generous, and most of the time is spent waiting for each answer; Gemini's free tier allows 15
+     * a minute. One setting covers both paid providers.
      */
-    fun parallel(ctx: Context, provider: Provider): Int = if (provider == Provider.CLAUDE) claudeParallel(ctx) else 1
+    fun parallel(ctx: Context, provider: Provider): Int = if (provider == Provider.GEMINI) 1 else claudeParallel(ctx)
 
     fun claudeParallel(ctx: Context): Int =
         prefs(ctx).getInt(KEY_CLAUDE_PARALLEL, DEFAULT_PARALLEL).takeIf { it in PARALLEL_CHOICES } ?: DEFAULT_PARALLEL
@@ -80,7 +126,7 @@ object Describer {
 
     /** How long to wait between stickers so the free or account rate limit isn't hit. */
     fun pauseMs(provider: Provider, geminiModel: String): Long = when {
-        provider == Provider.CLAUDE -> 600L
+        provider != Provider.GEMINI -> 600L
         "lite" in geminiModel -> 4_500L   // 15 a minute
         else -> 12_500L                     // Flash: 5 a minute
     }
@@ -117,20 +163,19 @@ object Describer {
 
     fun validModel(m: String) = Regex("^[A-Za-z0-9.-]{1,64}$").matches(m)
 
-    private fun readCapped(input: java.io.InputStream): String? =
+    internal fun readCapped(input: java.io.InputStream): String? =
         input.use { Backup.readLimited(it, 1024L * 1024)?.toString(Charsets.UTF_8) }
 
     /** Describes one sticker image with the chosen provider. Blocking; call off the main thread. */
     fun describe(ctx: Context, image: Bitmap): String {
         val png = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        if (provider(ctx) == Provider.CLAUDE) {
-            val key = claudeKey(ctx)
-            require(key.isNotEmpty()) { "No Claude API key in Settings" }
-            val model = claudeModel(ctx)
-            require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
-            return ClaudeDescriber.describe(key, model, png)
-        }
-        return describeGemini(ctx, png)
+        val p = provider(ctx)
+        if (p == Provider.GEMINI) return describeGemini(ctx, png)
+        val key = key(ctx, p)
+        require(key.isNotEmpty()) { "No ${p.label} API key in Settings" }
+        val model = chosenModel(ctx, p)
+        require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
+        return if (p == Provider.CLAUDE) ClaudeDescriber.describe(key, model, png) else OpenAiDescriber.describe(key, model, png)
     }
 
     private fun describeGemini(ctx: Context, png: ByteArray): String {

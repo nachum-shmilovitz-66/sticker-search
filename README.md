@@ -39,24 +39,30 @@ keyboard that searches it.
    **Needs description** and **Described** filters show only the stickers without or with one.
    **Describe** writes them for you with an AI, using your own API key, chosen in **⋮ → Settings →
    Describe with**:
-   - **Gemini** (free tier): create a free key at aistudio.google.com. The default model,
-     `gemini-flash-lite-latest`, allows about 500 stickers a day; `gemini-flash-latest` is better
-     but free keys get only about 20 a day.
+   - **Gemini** (free tier): create a free key at aistudio.google.com. Pick the model from the list
+     in Settings, with each one's price and whether a free key can use it. The default,
+     `gemini-flash-lite-latest`, allows about 500 stickers a day on a free key.
    - **Claude**: a key from platform.claude.com, paid per use from your Console credits (a claude.ai
      subscription doesn't include API use). Pick the model from the list in Settings, which shows
      each one's price and an estimate per 1,000 stickers and for your library (roughly: Haiku 5.5
      $0.16, Sonnet 5.5 $3.20, Opus 5.5 $6.40, Fable 5.2 $12.80 per 1,000). Describe all with Claude
      shows the estimated cost and asks first, then works on several stickers at once: 8 by default,
-     4 or 16 in Settings (Gemini: one at a time, to stay within its free limit). It keeps going when you
+     4 or 16 in Settings (Gemini: one at a time, to stay within its free limit).
+   - **OpenAI**: a key from platform.openai.com, paid per use from your API credits (a ChatGPT
+     subscription doesn't include API use). Works like Claude: a model list with prices (GPT-6 Luna,
+     GPT-6 Sol, GPT-6.2 Astra; names and prices from published lists, since OpenAI's own site couldn't
+     be checked), a cost confirmation, and several stickers at once.
+
+   Every AI also has an **Other model name** field for a model that isn't listed. It keeps going when you
      leave the app or the screen turns off, with a progress notification that has a Stop button. A sticker the AI can't describe is skipped.
 
-   Only the sticker images are sent, to Google or Anthropic, and only when you tap Describe or
+   Only the sticker images are sent, to Google, Anthropic or OpenAI, and only when you tap Describe or
    Suggest. **Describe all** (⋮ menu) also describes stickers that already have a description:
    each AI's text is kept in its own field *beside* yours, never replacing it, so you can compare.
-   **Show descriptions** lists "Gemini: …" and "Claude: …" under each description where they
-   differ, and the editor has **Use Gemini's** / **Use Claude's**. Search finds words in every
+   **Show descriptions** lists "Gemini: …", "Claude: …" and "OpenAI: …" under each description where they
+   differ, and the editor has **Use Gemini's** / **Use Claude's** / **Use OpenAI's**. Search finds words in every
    text. Stopping, or hitting a rate limit, is fine: Describe carries on from where it stopped
-   next time. **⋮ → Settings → Export Gemini's / Claude's descriptions** saves those texts in the
+   next time. **⋮ → Settings → Export Gemini's / Claude's / OpenAI's descriptions** saves those texts in the
    same JSON format.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
@@ -74,10 +80,10 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 ### Settings (⋮ → Settings)
 
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
-- **Describe with AI**: Gemini or Claude, with your API key and model for each.
+- **Describe with AI**: Gemini, Claude or OpenAI, with your API key and model for each.
 - **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
   still need a description (to describe on a computer), export and import descriptions,
-  export Gemini's or Claude's descriptions, and **Remove all stickers** to start over (WhatsApp's files
+  export Gemini's, Claude's or OpenAI's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added
   again start without any).
 
@@ -88,7 +94,7 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 - Sent stickers carry the label "sticker", not your description.
 - Android backup and device transfer are off for this app (the library and API key stay on the
   phone); use **Back up** instead.
-- Internet: only Google's Gemini API or Anthropic's Claude API over HTTPS, only with your key, only on request.
+- Internet: only Google's Gemini API, Anthropic's Claude API or OpenAI's API over HTTPS, only with your key, only on request.
 - Shared images are imported only after you confirm; backups and images are size-checked.
 - Release builds are minified and signed with the release key, which never leaves the build Mac.
 
@@ -128,10 +134,11 @@ Libraries: Jetpack Compose with Material 3 (app screens), AndroidX Core. The key
 | `StickerStore.kt` | Library: `files/stickers/*.webp` + `files/stickers.json` index, search |
 | `Images.kt` | Conversion to WhatsApp sticker format, thumbnails |
 | `StickerProvider.kt` | Serves a sticker file to the chat app when it is sent |
-| `SettingsActivity.kt` | Settings screen: keyboard, Gemini or Claude key, library files, diagnostics |
+| `SettingsActivity.kt` | Settings screen: keyboard, Gemini, Claude or OpenAI key, library files, diagnostics |
 | `KeyboardPrefs.kt` | Keyboard settings storage |
 | `Describer.kt` | Provider choice and Google Gemini client for writing descriptions |
 | `ClaudeDescriber.kt` | Claude client (official Anthropic Java SDK) for writing descriptions |
+| `OpenAiDescriber.kt` | OpenAI client (Chat Completions over HTTPS) for writing descriptions |
 | `Backup.kt` | Backup/restore zip, description files |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |
 | `tools/` | Scripts used once to match the owner's WhatsApp favourites from screenshots (needs adb, numpy) |

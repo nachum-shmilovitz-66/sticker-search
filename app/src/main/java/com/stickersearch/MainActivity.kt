@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     /** A long job running in the background (describing or copying), shown as a progress card. */
     private var work by mutableStateOf<Work?>(null)
     private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
-    /** Stickers waiting for the user to confirm a paid Describe all (Claude); 0 when not asking. */
+    /** Stickers waiting for the user to confirm a paid Describe all (Claude or OpenAI); 0 when not asking. */
     private var askDescribe by mutableStateOf(0)
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks the chosen AI (Gemini or Claude) to describe every sticker it hasn't described yet,
+     * Asks the chosen AI (Gemini, Claude or OpenAI) to describe every sticker it hasn't described yet,
      * in the background ([DescribeJob], which keeps going when the app is closed): stickers
      * without a description first. Its text is stored in
      * its own field beside the description (never replacing it) so they can be compared; a sticker
@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
         }
         val todo = StickerStore.all(this).filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
         if (todo.isEmpty()) { message = "${p.label} has described every sticker"; return }
-        if (p == Describer.Provider.CLAUDE && !confirmed) { askDescribe = todo.size; return } // it costs money: ask first
+        if (p != Describer.Provider.GEMINI && !confirmed) { askDescribe = todo.size; return } // it costs money: ask first
         // So the progress notification shows (Android 13+); describing works either way.
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -437,14 +437,15 @@ class MainActivity : ComponentActivity() {
         }
         if (showAbout) AboutDialog { showAbout = false }
         if (askDescribe > 0) {
-            val id = Describer.claudeModel(this)
-            val m = ClaudeDescriber.model(id)
+            val ai = Describer.provider(this)
+            val id = Describer.chosenModel(this, ai)
+            val m = Describer.priceOf(ai, id)
             AlertDialog(
                 onDismissRequest = { askDescribe = 0 },
-                title = { Text("Describe $askDescribe stickers with Claude?") },
+                title = { Text("Describe $askDescribe stickers with ${ai.label}?") },
                 text = {
                     Text(
-                        (if (m != null) "Model: ${m.name}. Estimated cost: ${ClaudeDescriber.money(m.cost(askDescribe))}, charged to your Claude API account. "
+                        (if (m != null) "Model: ${m.name}. Estimated cost: ${ClaudeDescriber.money(m.cost(askDescribe))}, charged to your ${ai.label} API account. "
                         else "Model: $id. ") + "You can stop at any time; Describe carries on later. Change the model in Settings."
                     )
                 },
@@ -757,6 +758,9 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.5", fontWeight = FontWeight.SemiBold)
+                    Text("• Describe with OpenAI: ⋮ → Settings → Describe with → OpenAI, then paste your own OpenAI API key (platform.openai.com, paid per use).")
+                    Text("• Gemini now has a model list with prices too, and each AI has a field for typing a model that isn't listed.")
                     Text("New in 0.3.4", fontWeight = FontWeight.SemiBold)
                     Text("• Describe all keeps going when you leave the app or the screen turns off; a notification shows the progress and has a Stop button.")
                     Text("• New filter: Described shows the stickers that have a description.")
@@ -791,7 +795,7 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        "Your stickers and descriptions stay on this phone. The internet is used only when you describe stickers with Gemini or Claude, with your own key.",
+                        "Your stickers and descriptions stay on this phone. The internet is used only when you describe stickers with Gemini, Claude or OpenAI, with your own key.",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

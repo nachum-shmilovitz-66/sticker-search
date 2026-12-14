@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -121,6 +122,10 @@ class SettingsActivity : ComponentActivity() {
             uri ?: return@rememberLauncherForActivityResult
             run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, Describer.Provider.CLAUDE)} Claude descriptions" } }
         }
+        val exportOpenAi = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            uri ?: return@rememberLauncherForActivityResult
+            run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, Describer.Provider.OPENAI)} OpenAI descriptions" } }
+        }
         val importDesc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri ?: return@rememberLauncherForActivityResult
             worker.execute {
@@ -161,89 +166,55 @@ class SettingsActivity : ComponentActivity() {
                 Choice("Describe with", Describer.Provider.entries.map { it.label }, provider.ordinal) {
                     provider = Describer.Provider.entries[it]; Describer.setProvider(this@SettingsActivity, provider)
                 }
-                if (provider == Describer.Provider.GEMINI) {
-                    Text(
+                val ctx = this@SettingsActivity
+                val intro = when (provider) {
+                    Describer.Provider.GEMINI ->
                         "Google Gemini has a free tier: create a free API key at aistudio.google.com and paste it here. " +
                             "Free keys allow about 500 stickers a day with Flash-Lite. When you tap Describe, each sticker image " +
-                            "is sent to Google; nothing else is sent, and nothing at all without a key.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    KeyField("Gemini API key", Describer.apiKey(this@SettingsActivity)) { Describer.setApiKey(this@SettingsActivity, it) }
-                    var model by remember { mutableStateOf(Describer.model(this@SettingsActivity)) }
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it; Describer.setModel(this@SettingsActivity, it) },
-                        label = { Text("Gemini model") },
-                        supportingText = { Text("Default: ${Describer.DEFAULT_MODEL} (free: ~500 a day). gemini-flash-latest is better but free keys get only ~20 a day.") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    )
-                    Row(Modifier.padding(horizontal = 8.dp)) {
-                        TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }) { Text("Get a free key") }
-                    }
-                } else {
-                    Text(
+                            "is sent to Google; nothing else is sent, and nothing at all without a key."
+                    Describer.Provider.CLAUDE ->
                         "Uses your own Claude API key from platform.claude.com (paid per use from your Console credits; " +
                             "a claude.ai subscription doesn't include it). When you tap Describe, each sticker image is sent to " +
-                            "Anthropic; nothing else is sent, and nothing at all without a key.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    KeyField("Claude API key", Describer.claudeKey(this@SettingsActivity)) { Describer.setClaudeKey(this@SettingsActivity, it) }
-                    var cModel by remember { mutableStateOf(Describer.claudeModel(this@SettingsActivity)) }
-                    val todo = remember { StickerStore.all(this@SettingsActivity).count { it.claudeDescription.isBlank() } }
-                    Text(
-                        "Claude model · prices per million tokens (in / out), and an estimate for describing stickers",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    )
-                    val options = ClaudeDescriber.MODELS + listOfNotNull(
-                        if (ClaudeDescriber.model(cModel) == null) ClaudeDescriber.Model(cModel, cModel, 0.0, 0.0, "Price unknown") else null
-                    )
-                    for (m in options) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable { cModel = m.id; Describer.setClaudeModel(this@SettingsActivity, m.id) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = cModel == m.id, onClick = { cModel = m.id; Describer.setClaudeModel(this@SettingsActivity, m.id) })
-                            Column(Modifier.weight(1f)) {
-                                Text("${m.name} · ${m.note}", style = MaterialTheme.typography.bodyLarge)
-                                if (m.inPerM > 0) {
-                                    val forAll = if (todo > 0) " · ${ClaudeDescriber.money(m.cost(todo))} for your $todo" else ""
-                                    Text(
-                                        "${ClaudeDescriber.price(m.inPerM)} / ${ClaudeDescriber.price(m.outPerM)} · ${ClaudeDescriber.money(m.cost(1000))} per 1,000 stickers$forAll",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                            "Anthropic; nothing else is sent, and nothing at all without a key."
+                    Describer.Provider.OPENAI ->
+                        "Uses your own OpenAI API key from platform.openai.com (paid per use from your API credits; " +
+                            "a ChatGPT subscription doesn't include it). When you tap Describe, each sticker image is sent to " +
+                            "OpenAI; nothing else is sent, and nothing at all without a key."
+                }
+                key(provider) {
+                    Text(intro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    KeyField("${provider.label} API key", Describer.key(ctx, provider)) {
+                        when (provider) {
+                            Describer.Provider.GEMINI -> Describer.setApiKey(ctx, it)
+                            Describer.Provider.CLAUDE -> Describer.setClaudeKey(ctx, it)
+                            Describer.Provider.OPENAI -> Describer.setOpenAiKey(ctx, it)
                         }
                     }
-                    var par by remember { mutableStateOf(Describer.claudeParallel(this@SettingsActivity)) }
-                    Choice("Stickers at once", Describer.PARALLEL_CHOICES.map { it.toString() }, Describer.PARALLEL_CHOICES.indexOf(par)) {
-                        par = Describer.PARALLEL_CHOICES[it]; Describer.setClaudeParallel(this@SettingsActivity, par)
+                    ModelList(provider)
+                    if (provider != Describer.Provider.GEMINI) {
+                        var par by remember { mutableStateOf(Describer.claudeParallel(ctx)) }
+                        Choice("Stickers at once", Describer.PARALLEL_CHOICES.map { it.toString() }, Describer.PARALLEL_CHOICES.indexOf(par)) {
+                            par = Describer.PARALLEL_CHOICES[it]; Describer.setClaudeParallel(ctx, par)
+                        }
+                        Hint(
+                            "More is faster. New API accounts allow a limited number of requests a minute; if ${provider.label} asks " +
+                                "to slow down, the app waits and carries on. The cost is the same either way. This setting is shared by Claude and OpenAI."
+                        )
                     }
-                    Text(
-                        "More is faster. New API accounts allow about 50 requests a minute; if Claude asks to slow down, " +
-                            "the app waits and carries on. The cost is the same either way.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    Text(
+                    Hint(
                         "Estimates assume about ${ClaudeDescriber.TOKENS_IN} tokens in and ${ClaudeDescriber.TOKENS_OUT} out per sticker; " +
-                            "your Console's Usage page shows the real cost. Try one sticker with Suggest first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                            (if (provider == Describer.Provider.GEMINI) "free keys pay nothing, and models that think more can cost more. "
+                            else "your account's usage page shows the real cost. ") +
+                            (if (provider == Describer.Provider.OPENAI) "OpenAI's names and prices may have changed: type another model name if one is refused. " else "") +
+                            "Try one sticker with Suggest first."
                     )
+                    val (label, url) = when (provider) {
+                        Describer.Provider.GEMINI -> "Get a free key" to "https://aistudio.google.com/apikey"
+                        Describer.Provider.CLAUDE -> "Get a key" to "https://platform.claude.com/settings/keys"
+                        Describer.Provider.OPENAI -> "Get a key" to "https://platform.openai.com/api-keys"
+                    }
                     Row(Modifier.padding(horizontal = 8.dp)) {
-                        TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.claude.com/settings/keys"))) }) { Text("Get a key") }
+                        TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }) { Text(label) }
                     }
                 }
 
@@ -255,6 +226,7 @@ class SettingsActivity : ComponentActivity() {
                 Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
                 Action("Export Gemini's descriptions", "The texts Gemini wrote on this phone, same format, to compare") { exportGemini.launch("descriptions-gemini-$stamp.json") }
                 Action("Export Claude's descriptions", "The texts Claude wrote on this phone, same format, to compare") { exportClaude.launch("descriptions-claude-phone-$stamp.json") }
+                Action("Export OpenAI's descriptions", "The texts OpenAI wrote on this phone, same format, to compare") { exportOpenAi.launch("descriptions-openai-$stamp.json") }
                 Action("Import descriptions", "From a descriptions JSON file, matched by file name") { importDesc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                 Action("Remove all stickers", "Start over with an empty library. WhatsApp's own files are never touched.") { confirmClear = true }
 
@@ -346,6 +318,52 @@ class SettingsActivity : ComponentActivity() {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+
+    /** Small grey note under a setting. */
+    @Composable
+    private fun Hint(text: String) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+    }
+
+    /** The models [p] offers, with prices and estimates, plus a field for any other model name. */
+    @Composable
+    private fun ModelList(p: Describer.Provider) {
+        val ctx = this
+        var chosen by remember(p) { mutableStateOf(Describer.chosenModel(ctx, p)) }
+        val todo = remember(p) { StickerStore.all(ctx).count { it.textBy(p).isBlank() } }
+        Text(
+            "${p.label} model · prices per million tokens (in / out), and an estimate for describing stickers",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        )
+        val pick = { id: String -> chosen = id; Describer.setChosenModel(ctx, p, id) }
+        for (m in Describer.models(p)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { pick(m.id) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = chosen == m.id, onClick = { pick(m.id) })
+                Column(Modifier.weight(1f)) {
+                    Text("${m.name} · ${m.note}", style = MaterialTheme.typography.bodyLarge)
+                    val forAll = if (todo > 0) " · ${ClaudeDescriber.money(m.cost(todo))} for your $todo" else ""
+                    Text(
+                        "${ClaudeDescriber.price(m.inPerM)} / ${ClaudeDescriber.price(m.outPerM)} · ${ClaudeDescriber.money(m.cost(1000))} per 1,000 stickers$forAll",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        val custom = Describer.priceOf(p, chosen) == null
+        OutlinedTextField(
+            value = if (custom) chosen else "",
+            onValueChange = { t -> val v = t.trim(); if (v.isEmpty()) pick(Describer.models(p).first().id) else pick(v) },
+            label = { Text("Other model name") },
+            supportingText = { Text(if (custom) "Using this model; its price isn't on the list" else "Type a model name to use one that isn't listed") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
     }
 

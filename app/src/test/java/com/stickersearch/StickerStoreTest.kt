@@ -222,6 +222,17 @@ class StickerStoreTest {
         assertEquals("fills an empty description", "from claude", StickerStore.get(ctx, e.id)!!.description)
     }
 
+    @Test fun openAiTextHasItsOwnField() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "mine")!!
+        StickerStore.setAiDescription(ctx, s.id, "from openai", provider = Describer.Provider.OPENAI)
+        StickerStore.resetForTests()
+        val r = StickerStore.get(ctx, s.id)!!
+        assertEquals("mine", r.description)
+        assertEquals("from openai", r.textBy(Describer.Provider.OPENAI))
+        assertEquals("", r.textBy(Describer.Provider.CLAUDE))
+        assertEquals(1, StickerStore.search(ctx, "openai").size)
+    }
+
         @Test fun searchFindsGeminiWordsToo() {
         val s = StickerStore.add(ctx, bytes("a"), false, "webp", "שלום")!!
         StickerStore.setAiDescription(ctx, s.id, "waving hello")
