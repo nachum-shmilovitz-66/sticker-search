@@ -278,7 +278,6 @@ class MainActivity : ComponentActivity() {
         val linkedCount = all.count { it.linked }
         val ai = remember(v) { Describer.provider(this) }
         val noGemini = all.count { it.textBy(ai).isBlank() }
-        val hasKey = remember(v) { Describer.ready(this) }
         var hideCopy by remember { mutableStateOf(false) }
         var confirmCopy by remember { mutableStateOf(false) }
         val shown = remember(v, query, filter) {
@@ -354,8 +353,9 @@ class MainActivity : ComponentActivity() {
                 if (work == null && linkedCount > 0 && !hideCopy) {
                     item(span = { GridItemSpan(maxLineSpan) }) { CopyCard(linkedCount, onCopy = { confirmCopy = true }, onLater = { hideCopy = true }) }
                 }
-                if (work == null && all.isNotEmpty() && (untagged > 0 || (hasKey && noGemini > 0))) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, noGemini, ai.label) { describeAll() } }
+                // Only while some sticker has no description at all; adding another AI's text to compare is in the ⋮ menu.
+                if (work == null && untagged > 0) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, ai.label) { describeAll() } }
                 }
                 if (all.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SetupCard(keyboardOn, all.isNotEmpty(), onAdd = { showAdd = true }, onHelp = { showHelp = true }) }
@@ -503,7 +503,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DescribeCard(untagged: Int, noGemini: Int, ai: String, onDescribe: () -> Unit) {
+    private fun DescribeCard(untagged: Int, ai: String, onDescribe: () -> Unit) {
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -513,13 +513,8 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Create, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    if (untagged > 0) {
-                        Text("$untagged without a description", style = MaterialTheme.typography.titleSmall)
-                        Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        Text("$noGemini not described by $ai yet", style = MaterialTheme.typography.titleSmall)
-                        Text("$ai's text goes beside yours, to compare. Yours is kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text("$untagged without a description", style = MaterialTheme.typography.titleSmall)
+                    Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(onClick = onDescribe) { Text("Describe") }
             }
@@ -758,6 +753,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)
+                    Text("• The Describe card shows only while some stickers have no description. To add another AI's text beside yours, use ⋮ → Describe all.")
                     Text("New in 0.3.5", fontWeight = FontWeight.SemiBold)
                     Text("• Describe with OpenAI: ⋮ → Settings → Describe with → OpenAI, then paste your own OpenAI API key (platform.openai.com, paid per use).")
                     Text("• Gemini now has a model list with prices too, and each AI has a field for typing a model that isn't listed.")

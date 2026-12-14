@@ -57,7 +57,8 @@ keyboard that searches it.
      leave the app or the screen turns off, with a progress notification that has a Stop button. A sticker the AI can't describe is skipped.
 
    Only the sticker images are sent, to Google, Anthropic or OpenAI, and only when you tap Describe or
-   Suggest. **Describe all** (⋮ menu) also describes stickers that already have a description:
+   Suggest. The **Describe** card on the main screen shows only while some stickers have no
+   description. **Describe all** (⋮ menu) also describes stickers that already have a description:
    each AI's text is kept in its own field *beside* yours, never replacing it, so you can compare.
    **Show descriptions** lists "Gemini: …", "Claude: …" and "OpenAI: …" under each description where they
    differ, and the editor has **Use Gemini's** / **Use Claude's** / **Use OpenAI's**. Search finds words in every
