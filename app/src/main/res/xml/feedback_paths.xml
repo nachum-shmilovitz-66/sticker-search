@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the feedback zips in the cache folder can be handed to a mail app, one at a time. -->
+<paths>
+    <cache-path name="feedback" path="feedback/" />
+</paths>

@@ -75,6 +75,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import com.stickersearch.ui.FeedbackDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -267,6 +268,8 @@ class MainActivity : ComponentActivity() {
         var showAdd by remember { mutableStateOf(false) }
         var showHelp by remember { mutableStateOf(false) }
         var showAbout by remember { mutableStateOf(false) }
+        var showFeedback by remember { mutableStateOf(false) }
+        var feedbackShot by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
         var menu by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -320,6 +323,20 @@ class MainActivity : ComponentActivity() {
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
                                 DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
                                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
+                                DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
+                                    menu = false
+                                    // The screen as it is now, before the dialog covers it (the menu is its own window).
+                                    // PixelCopy, not drawToBitmap: the stickers are GPU bitmaps a software canvas can't draw.
+                                    val root = window.decorView
+                                    val shot = runCatching { android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
+                                    if (shot == null) { feedbackShot = null; showFeedback = true }
+                                    else runCatching {
+                                        android.view.PixelCopy.request(window, shot, { result ->
+                                            feedbackShot = shot.takeIf { result == android.view.PixelCopy.SUCCESS }
+                                            showFeedback = true
+                                        }, android.os.Handler(mainLooper))
+                                    }.onFailure { feedbackShot = null; showFeedback = true }
+                                })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; showAbout = true })
                             }
                         }
@@ -426,6 +443,12 @@ class MainActivity : ComponentActivity() {
             )
         }
         if (showHelp) HelpDialog { showHelp = false }
+        if (showFeedback) FeedbackDialog(
+            version = remember { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?" },
+            screenshot = feedbackShot,
+            onDismiss = { showFeedback = false; feedbackShot = null },
+            onSent = { message = "Feedback sent. Thank you." },
+        )
         pendingShare?.let { uris ->
             AlertDialog(
                 onDismissRequest = { pendingShare = null },
@@ -753,6 +776,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.4.0", fontWeight = FontWeight.SemiBold)
+                    Text("• Send feedback: ⋮ → Send feedback goes straight to the developer's inbox, with a progress display while it sends. If it can't get through, your mail app sends it instead.")
                     Text("New in 0.3.7", fontWeight = FontWeight.SemiBold)
                     Text("• Security fixes: safer restore of backup files, stricter checks on images shared to the app, updated libraries.")
                     Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only for "Describe with Gemini", and only when the user taps it with their own key. -->
+    <!-- Only for Describe with an AI (the user's own key) and Send feedback, each when the user taps it. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Describe all keeps running in the background with a progress notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -83,5 +83,15 @@
             android:authorities="com.stickersearch.stickers"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Hands a feedback zip to the user's mail app when direct sending fails. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.stickersearch.feedback"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/feedback_paths" />
+        </provider>
     </application>
 </manifest>
