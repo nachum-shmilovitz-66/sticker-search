@@ -13,8 +13,8 @@ android {
         // 28: ImageDecoder + InputMethodService.switchToPreviousInputMethod()
         minSdk = 28
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.6"
+        versionCode = 12
+        versionName = "0.3.7"
     }
 
     // Release key: ~/.android/sticker-search-release.jks (never in the repo). Its password comes
@@ -71,6 +71,14 @@ dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     // Claude API (Describe with Claude, owner's own key)
     implementation("com.anthropic:anthropic-java:3.16.0")
+    // The SDK brings Jackson 2.19.4 and OpenTelemetry 1.62, which have published advisories
+    // (parser DoS, polymorphic-typing bypasses). Pin the fixed releases.
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.7"))
+    constraints {
+        implementation("io.opentelemetry:opentelemetry-api:1.67.0") { because("GHSA-ccrj-gw8r-854m") }
+        implementation("io.opentelemetry:opentelemetry-context:1.67.0") { because("GHSA-ccrj-gw8r-854m") }
+        implementation("io.opentelemetry:opentelemetry-common:1.67.0") { because("GHSA-ccrj-gw8r-854m") }
+    }
     implementation(bom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

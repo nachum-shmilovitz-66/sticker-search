@@ -753,6 +753,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.3.7", fontWeight = FontWeight.SemiBold)
+                    Text("• Security fixes: safer restore of backup files, stricter checks on images shared to the app, updated libraries.")
                     Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)
                     Text("• The Describe card shows only while some stickers have no description. To add another AI's text beside yours, use ⋮ → Describe all.")
                     Text("New in 0.3.5", fontWeight = FontWeight.SemiBold)
@@ -816,8 +818,13 @@ class MainActivity : ComponentActivity() {
             else -> return
         }
         setIntent(Intent(this, MainActivity::class.java)) // don't import again on rotation
-        // Only other apps' content:// URIs: never file:// paths or URIs this app itself can open.
-        val safe = uris.filter { it.scheme == "content" && it.authority != StickerStore.AUTHORITY && it.authority?.startsWith(packageName) != true }
+        // Only other apps' content:// URIs: never file:// paths, never this app's own provider
+        // (also when written as "0@authority", which ContentResolver reads as the same provider).
+        val safe = uris.filter { u ->
+            val auth = u.authority?.substringAfterLast('@') ?: return@filter false
+            u.scheme == "content" && !auth.startsWith(packageName) && auth != StickerStore.AUTHORITY &&
+                packageManager.resolveContentProvider(auth, 0)?.packageName != packageName
+        }
         if (safe.isNotEmpty()) pendingShare = safe // asks before adding (see LibraryScreen)
     }
 

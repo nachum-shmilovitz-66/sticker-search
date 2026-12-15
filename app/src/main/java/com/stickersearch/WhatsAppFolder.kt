@@ -35,6 +35,10 @@ object WhatsAppFolder {
 
     fun saveTree(ctx: Context, tree: Uri) {
         ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Keep only this folder's access: release folders picked before.
+        for (p in ctx.contentResolver.persistedUriPermissions) {
+            if (p.uri != tree) runCatching { ctx.contentResolver.releasePersistableUriPermission(p.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
         prefs(ctx).edit().putString(KEY_TREE, tree.toString()).apply()
     }
 

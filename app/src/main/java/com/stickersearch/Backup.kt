@@ -22,9 +22,12 @@ import java.util.zip.ZipOutputStream
 object Backup {
     private const val INDEX = "stickers.json"
     private const val MAX_ENTRY = 16L * 1024 * 1024
-    private const val MAX_TOTAL = 256L * 1024 * 1024
+    /** Sticker bytes kept in memory during a restore, after conversion (stickers are 100 KB to 1 MB). */
+    private const val MAX_TOTAL = 128L * 1024 * 1024
+    /** Everything decompressed during a restore, skipped entries included: stops zip bombs. */
+    private const val MAX_INFLATED = 512L * 1024 * 1024
     private const val MAX_ENTRIES = 5_000
-    private val safeName = Regex("^[A-Za-z0-9_-]+\\.(webp|png)$")
+    internal val safeName = Regex("^[A-Za-z0-9_-]+\\.(webp|png)$")
 
     fun write(ctx: Context, out: OutputStream): Int {
         val all = StickerStore.all(ctx)
@@ -45,21 +48,31 @@ object Backup {
 
     fun restore(ctx: Context, input: InputStream): StickerStore.RestoreResult {
         var index: JSONObject? = null
-        val files = HashMap<String, ByteArray>()
+        // Each sticker is checked and converted as soon as it is read, so only small, valid
+        // sticker bytes are kept in memory.
+        val files = HashMap<String, Images.Converted>()
         var total = 0L; var count = 0
+        var inflated = 0L
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
                 if (e.isDirectory) continue
                 if (++count > MAX_ENTRIES) throw IllegalArgumentException("Too many files in backup")
-                // Only the index and stickers/<safe name>; anything else is skipped unread.
+                // Only the index and stickers/<safe name>; anything else is skipped.
                 val name = e.name.removePrefix("stickers/")
                 val wanted = e.name == INDEX || (e.name.startsWith("stickers/") && safeName.matches(name))
-                if (!wanted) continue
-                val bytes = readLimited(zip, MAX_ENTRY) ?: continue
-                total += bytes.size
+                val bytes = if (wanted) readLimited(zip, MAX_ENTRY) else null
+                if (bytes != null) inflated += bytes.size
+                // Count what is left of the entry too (skipped or too big), instead of letting
+                // ZipInputStream decompress it unseen.
+                inflated += drain(zip, MAX_INFLATED - inflated)
+                if (inflated > MAX_INFLATED) throw IllegalArgumentException("Backup too big")
+                bytes ?: continue
+                if (e.name == INDEX) { index = JSONObject(String(bytes)); continue }
+                val c = runCatching { Images.toSticker(bytes) }.getOrNull() ?: continue // includes OutOfMemoryError
+                total += c.bytes.size
                 if (total > MAX_TOTAL) throw IllegalArgumentException("Backup too big")
-                if (e.name == INDEX) index = JSONObject(String(bytes)) else files[name] = bytes
+                files[name] = c
             }
         }
         val arr = index?.optJSONArray("stickers") ?: throw IllegalArgumentException("Not a Sticker Search backup")
@@ -69,8 +82,8 @@ object Backup {
             if (s.linked) {
                 StickerStore.Restored(s, null, o.optString("sourceName").ifEmpty { StickerStore.sourceName(s.source) })
             } else {
-                // Re-checked like any imported image: a backup file can't smuggle in a non-sticker.
-                files[s.file]?.let { Images.toSticker(it) }?.let { c ->
+                // Re-checked like any imported image (above): a backup file can't smuggle in a non-sticker.
+                files[s.file]?.let { c ->
                     StickerStore.Restored(s.copy(animated = c.animated, file = "x.${c.ext}"), c.bytes, "")
                 }
             }
@@ -88,9 +101,12 @@ object Backup {
     fun writeUndescribed(ctx: Context, out: OutputStream): Int {
         val todo = StickerStore.all(ctx).filter { it.description.isBlank() }
         val names = JSONObject()
+        val used = HashSet<String>()
         ZipOutputStream(out.buffered()).use { zip ->
             for (s in todo) {
-                val key = StickerStore.descriptionKey(s)
+                // A plain file name only, once each: never a path that could escape when unzipped.
+                val key = StickerStore.descriptionKey(s).substringAfterLast('/')
+                if (!safeName.matches(key) || !used.add(key)) continue
                 val input = try {
                     if (s.linked) ctx.contentResolver.openInputStream(Uri.parse(s.source))
                     else File(StickerStore.dir(ctx), s.file).inputStream()
@@ -125,6 +141,18 @@ object Backup {
     }
 
     /** The whole stream, or null if it is longer than [max] bytes (stops reading there). */
+    /** Reads and discards the rest of [input], up to [max] + 1 bytes; returns how many were read. */
+    private fun drain(input: InputStream, max: Long): Long {
+        val buf = ByteArray(64 * 1024)
+        var n = 0L
+        while (n <= max) {
+            val r = input.read(buf)
+            if (r < 0) break
+            n += r
+        }
+        return n
+    }
+
     fun readLimited(input: InputStream, max: Long): ByteArray? {
         val buf = java.io.ByteArrayOutputStream()
         val chunk = ByteArray(64 * 1024)

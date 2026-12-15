@@ -190,6 +190,9 @@ object StickerStore {
         }
     }
 
+    /** A WhatsApp file name from a backup, kept only if it is a plain sticker file name. */
+    private fun safeBackupName(n: String) = n.takeIf { Backup.safeName.matches(it) }.orEmpty()
+
     /** The name a sticker goes by in description files: WhatsApp's file name, or our own file name. */
     fun descriptionKey(s: Sticker): String = if (s.linked) sourceName(s.source) else s.name.ifEmpty { s.file }
 
@@ -247,12 +250,12 @@ object StickerStore {
                 val ext = b.file.substringAfterLast('.', "webp").takeIf { it == "webp" || it == "png" } ?: "webp"
                 val file = "$id.$ext"
                 File(dir(ctx), file).writeBytes(r.bytes)
-                list.add(b.copy(id = id, file = file, hash = sha1(r.bytes), source = ""))
+                list.add(b.copy(id = id, file = file, hash = sha1(r.bytes), source = "", name = safeBackupName(b.name)))
                 added++
             } else {
                 val src = findSource(r.sourceName)
                 if (src == null) { missing++; continue }
-                list.add(b.copy(id = UUID.randomUUID().toString(), file = "", source = src))
+                list.add(b.copy(id = UUID.randomUUID().toString(), file = "", source = src, name = safeBackupName(b.name)))
                 added++
             }
         }

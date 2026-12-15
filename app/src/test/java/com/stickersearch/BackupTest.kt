@@ -179,6 +179,36 @@ class BackupTest {
         Backup.readDescriptions(ByteArrayInputStream("hello".toByteArray()))
     }
 
+    @Test fun backupNamesThatArePathsAreDropped() {
+        val index = JSONObject().put("version", 1).put("stickers", org.json.JSONArray()
+            .put(JSONObject().put("id", "x").put("file", "a.webp").put("name", "../../.bashrc"))
+            .put(JSONObject().put("id", "y").put("file", "b.webp").put("name", "STK-1.webp"))
+        )
+        val b = ByteArrayOutputStream()
+        ZipOutputStream(b).use { z ->
+            z.putNextEntry(ZipEntry("stickers.json")); z.write(index.toString().toByteArray()); z.closeEntry()
+            z.putNextEntry(ZipEntry("stickers/a.webp")); z.write(bytes("a")); z.closeEntry()
+            z.putNextEntry(ZipEntry("stickers/b.webp")); z.write(bytes("b")); z.closeEntry()
+        }
+        assertEquals(2, Backup.restore(ctx, ByteArrayInputStream(b.toByteArray())).added)
+        assertEquals(setOf("", "STK-1.webp"), StickerStore.all(ctx).map { it.name }.toSet())
+        val entries = zipNames(ByteArrayOutputStream().also { Backup.writeUndescribed(ctx, it) }.toByteArray())
+        assertTrue(entries.keys.none { "/" in it || ".." in it })
+        assertEquals(3, entries.size)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun zipBombInSkippedEntryIsStopped() {
+        val b = ByteArrayOutputStream()
+        ZipOutputStream(b).use { z ->
+            z.putNextEntry(ZipEntry("junk.bin"))
+            val zeros = ByteArray(1024 * 1024)
+            repeat(600) { z.write(zeros) } // 600 MB of zeros: compresses to well under 1 MB
+            z.closeEntry()
+        }
+        Backup.restore(ctx, ByteArrayInputStream(b.toByteArray()))
+    }
+
     @Test fun undescribedExportHasImagesAndTemplate() {
         StickerStore.add(ctx, bytes("a"), false, "webp", "described")
         val todo = StickerStore.add(ctx, bytes("b"), false, "webp", "")!!

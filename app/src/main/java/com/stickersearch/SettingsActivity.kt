@@ -77,7 +77,8 @@ class SettingsActivity : ComponentActivity() {
     /** Runs file work off the main thread and reports the outcome in a snackbar. */
     private fun run(work: () -> String) {
         worker.execute {
-            val msg = try { work() } catch (e: Exception) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
+            // Throwable: a hostile backup file may run the phone out of memory; report it, don't crash.
+            val msg = try { work() } catch (e: Throwable) { "Failed: ${e.message ?: e.javaClass.simpleName}" }
             runOnUiThread { message = msg }
         }
     }

@@ -96,7 +96,12 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 - Android backup and device transfer are off for this app (the library and API key stay on the
   phone); use **Back up** instead.
 - Internet: only Google's Gemini API, Anthropic's Claude API or OpenAI's API over HTTPS, only with your key, only on request.
-- Shared images are imported only after you confirm; backups and images are size-checked.
+- Shared images are imported only after you confirm, and never from the app's own files; backups and
+  images are size-checked, a backup's stickers are checked and converted as they are read, and its
+  total unpacked size is capped (no zip bombs).
+- Picking a new WhatsApp folder releases the app's access to the folder picked before.
+- Every release gets a security review: manifest, secrets, dependency advisories (OSV), code review,
+  and attack tests against the installed app. Known-vulnerable libraries are pinned to fixed versions.
 - Release builds are minified and signed with the release key, which never leaves the build Mac.
 
 ## Tests
