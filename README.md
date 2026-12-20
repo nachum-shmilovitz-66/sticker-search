@@ -110,6 +110,8 @@ button hands the report (a zip) to your mail app instead, and nothing you typed 
 - Shared images are imported only after you confirm, and never from the app's own files; backups and
   images are size-checked, a backup's stickers are checked and converted as they are read, and its
   total unpacked size is capped (no zip bombs).
+- An API key shown with **Show** can't be captured in screenshots, screen sharing or the Recents
+  screen, and is hidden again when you leave Settings. Sent feedback files are deleted right away.
 - Picking a new WhatsApp folder releases the app's access to the folder picked before.
 - Every release gets a security review: manifest, secrets, dependency advisories (OSV), code review,
   and attack tests against the installed app. Known-vulnerable libraries are pinned to fixed versions.

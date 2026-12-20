@@ -103,6 +103,22 @@ class FeedbackTest {
         assertFalse(Feedback.allowedRedirect("not a url"))
     }
 
+    @Test fun redirectOpensTheUrlThatPassedTheCheck() {
+        val ok = "https://script.googleusercontent.com/macros/echo?user_content_key=abc&lib=x"
+        assertEquals(ok, Feedback.redirectTarget(ok).toString())
+        assertEquals(null, Feedback.redirectTarget("https://evil.example/x"))
+        assertEquals(null, Feedback.redirectTarget("https://script.googleusercontent.com\\@evil.example/x"))
+    }
+
+    @Test fun oldReportZipsAreCleanedUp() {
+        val r = Feedback.pack(ctx, "0.4.1", "Problem", "hi", null)
+        Feedback.cleanup(ctx)
+        assertTrue("a fresh zip stays for the mail app", r.zip.exists())
+        r.zip.setLastModified(System.currentTimeMillis() - 2 * 3600_000)
+        Feedback.cleanup(ctx)
+        assertFalse(r.zip.exists())
+    }
+
     @Test fun repliesOtherThanOkTrueAreFailures() {
         Feedback.parseReply("""{"ok":true,"message":"sent"}""")
         for (bad in listOf("""{"ok":false,"message":"unknown app"}""", "<html>error</html>", "", null)) {

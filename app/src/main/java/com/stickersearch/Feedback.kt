@@ -93,8 +93,8 @@ object Feedback {
     /** Builds the zip in the cache folder. Blocking; call off the main thread. */
     fun pack(ctx: Context, version: String, category: String, message: String, screenshot: Bitmap?): Report {
         val dir = folder(ctx)
-        // Earlier reports were sent or mailed already; keep only today's, for a mail app that reads late.
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24L * 3600_000 }?.forEach { it.delete() }
+        // Earlier reports were sent or mailed already; keep only the last hour's, for a mail app that reads late.
+        cleanup(ctx)
         val name = zipName(Date()) { File(dir, it).exists() }
         val info = info(ctx, version, category)
         val file = File(dir, name)
@@ -120,11 +120,23 @@ object Feedback {
         .put("zipBase64", Base64.encodeToString(r.zip.readBytes(), Base64.NO_WRAP))
         .toString()
 
-    /** Only Google's script hosts over https may answer the POST's redirect. */
-    fun allowedRedirect(location: String?): Boolean = runCatching {
-        val u = URI(location ?: return false)
-        u.scheme == "https" && u.host in redirectHosts && u.userInfo == null
-    }.getOrDefault(false)
+    /**
+     * Only Google's script hosts over https may answer the POST's redirect. Returns the URL to open,
+     * built from the same parsed URI that passed the check (never the header parsed a second time).
+     */
+    fun redirectTarget(location: String?): URL? = runCatching {
+        val u = URI(location ?: return null)
+        if (u.scheme == "https" && u.host in redirectHosts && u.userInfo == null) u.toURL() else null
+    }.getOrNull()
+
+    fun allowedRedirect(location: String?): Boolean = redirectTarget(location) != null
+
+    /** Removes report zips older than [maxAgeMs] (sent ones are deleted right away). */
+    fun cleanup(ctx: Context, maxAgeMs: Long = 3600_000) {
+        File(ctx.cacheDir, "feedback").listFiles()
+            ?.filter { System.currentTimeMillis() - it.lastModified() > maxAgeMs }
+            ?.forEach { it.delete() }
+    }
 
     /** The service always answers 200 with {"ok": true|false, "message": "..."}; anything else is a failure. */
     fun parseReply(body: String?) {
@@ -148,9 +160,9 @@ object Feedback {
             when (val code = post.responseCode) {
                 200 -> parseReply(post.inputStream.let { Describer.readCapped(it) })
                 301, 302, 303, 307, 308 -> {
-                    val loc = post.getHeaderField("Location")
-                    if (!allowedRedirect(loc)) throw SendException("The service redirected somewhere unexpected")
-                    val get = (URL(loc).openConnection() as HttpURLConnection).apply {
+                    val target = redirectTarget(post.getHeaderField("Location"))
+                        ?: throw SendException("The service redirected somewhere unexpected")
+                    val get = (target.openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = false
                         connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS
                     }

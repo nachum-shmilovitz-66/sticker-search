@@ -152,6 +152,9 @@ class StickerKeyboardService : InputMethodService() {
         // WhatsApp only: anywhere else, hand the user straight back to their usual keyboard.
         // (Android always lists a keyboard for every app; this is as close to "only in WhatsApp" as it gets.)
         if (info.packageName !in WHATSAPP_APPS) {
+            // Don't flash the last search and its stickers over another app while switching away.
+            query.clear()
+            if (::adapter.isInitialized) refresh()
             android.os.Handler(mainLooper).post {
                 toast("Sticker Search works only in WhatsApp")
                 // Previous keyboard, else the next one, else let the user pick.

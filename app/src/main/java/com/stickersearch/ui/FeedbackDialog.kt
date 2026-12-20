@@ -83,15 +83,18 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
         scope.launch {
             val report = try {
                 withContext(Dispatchers.IO) { Feedback.pack(ctx, version, category, text, screenshot.takeIf { withShot }) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {   // Throwable: a big screenshot can run the phone out of memory
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 phase = FeedbackPhase.Failed("Couldn't pack the report: ${e.message ?: e.javaClass.simpleName}", null); return@launch
             }
             phase = FeedbackPhase.Uploading(started, report.zip.length())
             try {
                 withContext(Dispatchers.IO) { Feedback.send(report) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 phase = FeedbackPhase.Failed(e.message ?: e.javaClass.simpleName, report); return@launch
             }
+            report.zip.delete()   // it's in the inbox now; don't keep the message and screenshot around
             phase = FeedbackPhase.Sent
             delay(1600)
             onDismiss(); onSent()

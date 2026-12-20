@@ -43,6 +43,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -310,6 +312,14 @@ class SettingsActivity : ComponentActivity() {
     private fun KeyField(label: String, initial: String, onChange: (String) -> Unit) {
         var key by remember(label) { mutableStateOf(initial) }
         var showKey by remember(label) { mutableStateOf(false) }
+        // While a key is readable, keep it out of screenshots, screen sharing and the Recents thumbnail.
+        DisposableEffect(showKey) {
+            val shown = showKey   // the value this effect started with; showKey itself has changed by onDispose
+            if (shown) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            onDispose { if (shown) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        }
+        // Leaving the screen hides the key again.
+        LifecycleResumeEffect(label) { onPauseOrDispose { showKey = false } }
         OutlinedTextField(
             value = key,
             onValueChange = { key = it.trim(); onChange(key) },

@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Thread { Feedback.cleanup(this) }.start()   // report zips a mail app had its chance to read
         handleShare(intent)
         setContent { StickerTheme { LibraryScreen() } }
     }
@@ -776,6 +777,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.4.1", fontWeight = FontWeight.SemiBold)
+                    Text("• Security fixes: a shown API key can't be captured in screenshots or Recents, sent feedback files are deleted, and the keyboard clears its last search before leaving an app other than WhatsApp.")
                     Text("New in 0.4.0", fontWeight = FontWeight.SemiBold)
                     Text("• Send feedback: ⋮ → Send feedback goes straight to the developer's inbox, with a progress display while it sends. If it can't get through, your mail app sends it instead.")
                     Text("New in 0.3.7", fontWeight = FontWeight.SemiBold)
