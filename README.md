@@ -140,6 +140,11 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 Libraries: Jetpack Compose with Material 3 (app screens), AndroidX Core. The keyboard uses plain Android views.
 
+Tests, builds and releases all run on the owner's Mac, not on GitHub Actions (the app is Android-only, and
+Actions is used only for Windows builds, which this app has none of). A release: `./gradlew testDebugUnitTest
+assembleRelease`, which signs the APK with the release key that never leaves the Mac, then a GitHub release with
+that APK attached.
+
 ## Files
 
 | File | What it does |
