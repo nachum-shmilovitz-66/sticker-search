@@ -777,6 +777,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.5.0", fontWeight = FontWeight.SemiBold)
+                    Text("• Send feedback has an optional \"Your name or email\" box, so the developer knows who sent it and can reply. It's remembered for next time; clear it to forget it. Reports also include the phone's name.")
                     Text("New in 0.4.1", fontWeight = FontWeight.SemiBold)
                     Text("• Security fixes: a shown API key can't be captured in screenshots or Recents, sent feedback files are deleted, and the keyboard clears its last search before leaving an app other than WhatsApp.")
                     Text("New in 0.4.0", fontWeight = FontWeight.SemiBold)
