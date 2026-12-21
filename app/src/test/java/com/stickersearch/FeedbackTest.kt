@@ -119,6 +119,55 @@ class FeedbackTest {
         assertFalse(r.zip.exists())
     }
 
+    @Test fun infoHasOneMachineLineOfAtMost100Characters() {
+        val info = Feedback.info(ctx, "0.4.2", "Problem")
+        val lines = info.lines().filter { it.startsWith("Machine: ") }
+        assertEquals(1, lines.size)
+        assertTrue(lines.single().length > "Machine: ".length)
+
+        android.provider.Settings.Global.putString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME,
+            "Pixel\nof\tNachum " + "x".repeat(200))
+        val name = Feedback.machineName(ctx)
+        assertTrue(name, name.startsWith("Pixel of Nachum"))
+        assertFalse(name.any { it.isISOControl() })
+        assertTrue(name.length <= 100)
+        val again = Feedback.info(ctx, "0.4.2", "Problem").lines().filter { it.startsWith("Machine: ") }
+        assertEquals(listOf("Machine: $name"), again)
+        val r = Feedback.pack(ctx, "0.4.2", "Problem", "hi", null)
+        assertTrue(r.body.contains("\nMachine: $name\n"))
+        ZipFile(r.zip).use { z -> assertTrue(z.getInputStream(z.getEntry("info.txt")).readBytes().decodeToString().contains("Machine: $name")) }
+    }
+
+    @Test fun machineNameFallsBackToMakerAndModel() {
+        android.provider.Settings.Global.putString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME, null)
+        assertEquals(Feedback.oneLine("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"), Feedback.machineName(ctx))
+    }
+
+    @Test fun contactIsSentOnlyWhenTypedTrimmedAndCut() {
+        val none = Feedback.pack(ctx, "0.4.2", "Problem", "hi", null)
+        assertFalse(JSONObject(Feedback.payload(none)).has("contact"))
+        val blank = Feedback.pack(ctx, "0.4.2", "Problem", "hi", null, "   ")
+        assertFalse(JSONObject(Feedback.payload(blank)).has("contact"))
+        val typed = Feedback.pack(ctx, "0.4.2", "Problem", "hi", null, "  dana@example.com \n")
+        assertEquals("dana@example.com", JSONObject(Feedback.payload(typed)).getString("contact"))
+        val long = Feedback.pack(ctx, "0.4.2", "Problem", "hi", null, "a".repeat(150))
+        assertEquals("a".repeat(100), JSONObject(Feedback.payload(long)).getString("contact"))
+        // The contact is a hint for the service only: never in the email body or the zip.
+        assertFalse(typed.body.contains("dana@example.com"))
+    }
+
+    @Test fun contactIsRememberedAndAnEmptyFieldForgetsIt() {
+        assertEquals("", Feedback.savedContact(ctx))
+        Feedback.saveContact(ctx, "  Dana Levi ")
+        assertEquals("Dana Levi", Feedback.savedContact(ctx))
+        // Survives a reload of the settings file (a new process reads it from disk).
+        val prefs = ctx.getSharedPreferences(StickerKeyboardService.PREFS, Context.MODE_PRIVATE)
+        assertEquals("Dana Levi", prefs.getString("feedback_contact", null))
+        Feedback.saveContact(ctx, "   ")
+        assertEquals("", Feedback.savedContact(ctx))
+        assertFalse(prefs.contains("feedback_contact"))
+    }
+
     @Test fun repliesOtherThanOkTrueAreFailures() {
         Feedback.parseReply("""{"ok":true,"message":"sent"}""")
         for (bad in listOf("""{"ok":false,"message":"unknown app"}""", "<html>error</html>", "", null)) {

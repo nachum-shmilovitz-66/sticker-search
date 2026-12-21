@@ -63,6 +63,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
+    var contact by remember { mutableStateOf(Feedback.savedContact(ctx)) }
     var category by remember { mutableStateOf(Feedback.CATEGORIES.first()) }
     var withShot by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf<FeedbackPhase>(FeedbackPhase.Editing) }
@@ -80,9 +81,10 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
         val started = SystemClock.elapsedRealtime()
         now = started
         phase = FeedbackPhase.Packing(started)
+        Feedback.saveContact(ctx, contact)   // remembered for next time; an empty field forgets it
         scope.launch {
             val report = try {
-                withContext(Dispatchers.IO) { Feedback.pack(ctx, version, category, text, screenshot.takeIf { withShot }) }
+                withContext(Dispatchers.IO) { Feedback.pack(ctx, version, category, text, screenshot.takeIf { withShot }, contact) }
             } catch (e: Throwable) {   // Throwable: a big screenshot can run the phone out of memory
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 phase = FeedbackPhase.Failed("Couldn't pack the report: ${e.message ?: e.javaClass.simpleName}", null); return@launch
@@ -118,6 +120,12 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("feedback-message"),
                     placeholder = { Text("What happened, or what would you like?") },
                 )
+                OutlinedTextField(
+                    value = contact, onValueChange = { contact = it.take(100) }, enabled = !busy, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("feedback-contact"),
+                    label = { Text("Your name or email (optional)") },
+                    supportingText = { Text("Lets the developer know who sent this and reply. Remembered for next time.") },
+                )
                 if (screenshot != null) Row(
                     Modifier.fillMaxWidth().clickable(enabled = !busy) { withShot = !withShot },
                     verticalAlignment = Alignment.CenterVertically,
@@ -125,7 +133,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
                     Checkbox(checked = withShot, onCheckedChange = { withShot = it }, enabled = !busy)
                     Text("Attach a screenshot of the app")
                 }
-                Text("App version, Android version, phone model and sticker count are included.",
+                Text("App version, Android version, phone name and model, and sticker count are included.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FeedbackStatus(phase, now)
             }

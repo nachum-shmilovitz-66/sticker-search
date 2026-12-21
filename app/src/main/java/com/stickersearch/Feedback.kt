@@ -40,7 +40,28 @@ object Feedback {
 
     val CATEGORIES = listOf("Problem", "Idea", "Question")
 
-    class Report(val zipName: String, val zip: File, val subject: String, val body: String)
+    /** [contact] is the optional "Your name or email", already cleaned with [oneLine]; empty when not given. */
+    class Report(val zipName: String, val zip: File, val subject: String, val body: String, val contact: String = "")
+
+    /** One line (control characters become spaces), trimmed, at most [max] characters. */
+    fun oneLine(s: String?, max: Int = 100): String =
+        (s ?: "").map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(max).trim()
+
+    /** The phone's name as Android shows it, else its maker and model. */
+    fun machineName(ctx: Context): String {
+        val named = runCatching { android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
+        return oneLine(named?.takeIf { it.isNotBlank() } ?: "${Build.MANUFACTURER} ${Build.MODEL}")
+    }
+
+    // The sender's optional name or email: kept with the other settings (SharedPreferences, which
+    // upgrades keep), saved when feedback is sent, filled in next time; an empty field forgets it.
+    private const val CONTACT_KEY = "feedback_contact"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(StickerKeyboardService.PREFS, Context.MODE_PRIVATE)
+    fun savedContact(ctx: Context): String = prefs(ctx).getString(CONTACT_KEY, "").orEmpty()
+    fun saveContact(ctx: Context, contact: String) {
+        val c = oneLine(contact)
+        prefs(ctx).edit().apply { if (c.isEmpty()) remove(CONTACT_KEY) else putString(CONTACT_KEY, c) }.apply()
+    }
 
     class SendException(message: String) : IOException(message)
 
@@ -67,6 +88,7 @@ object Feedback {
         val all = StickerStore.all(ctx)
         return listOf(
             "Application: $APP $version (Android)",
+            "Machine: ${machineName(ctx)}",
             "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL} (${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"})",
             "Stickers: ${all.size} (${all.count { it.description.isNotBlank() }} described), AI: ${Describer.provider(ctx).label}",
             "Category: $category",
@@ -91,7 +113,7 @@ object Feedback {
     private fun folder(ctx: Context) = File(ctx.cacheDir, "feedback").apply { mkdirs() }
 
     /** Builds the zip in the cache folder. Blocking; call off the main thread. */
-    fun pack(ctx: Context, version: String, category: String, message: String, screenshot: Bitmap?): Report {
+    fun pack(ctx: Context, version: String, category: String, message: String, screenshot: Bitmap?, contact: String = ""): Report {
         val dir = folder(ctx)
         // Earlier reports were sent or mailed already; keep only the last hour's, for a mail app that reads late.
         cleanup(ctx)
@@ -107,7 +129,7 @@ object Feedback {
             }
         }
         if (file.length() > MAX_ZIP) { file.delete(); throw SendException("The report is over 20 MB") }
-        return Report(name, file, subject(version), body(message, name, info))
+        return Report(name, file, subject(version), body(message, name, info), oneLine(contact))
     }
 
     /** The request JSON, written field by field (no reflection, so R8 can't break it). */
@@ -118,6 +140,7 @@ object Feedback {
         .put("body", r.body)
         .put("zipName", r.zipName)
         .put("zipBase64", Base64.encodeToString(r.zip.readBytes(), Base64.NO_WRAP))
+        .apply { oneLine(r.contact).takeIf { it.isNotEmpty() }?.let { put("contact", it) } }
         .toString()
 
     /**

@@ -82,7 +82,8 @@ Hebrew final letters match their regular forms. Most-used stickers come first.
 
 Write what happened or what you'd like, pick Problem, Idea or Question, and optionally attach a
 screenshot of the app. It goes straight to the developer's feedback inbox through the shared
-feedback service, with no account. While it sends, the dialog shows **Step 1 of 2: Packing your
+feedback service, with no account. The optional **Your name or email** lets the developer know who
+sent it and reply; it's remembered for next time, and clearing the field forgets it. While it sends, the dialog shows **Step 1 of 2: Packing your
 report…**, then **Step 2 of 2: Uploading 1.2 MB to the feedback inbox…** with the seconds so far,
 and closes by itself after **✓ Sent. Thank you.** If the service can't be reached, the **Email**
 button hands the report (a zip) to your mail app instead, and nothing you typed is lost.
@@ -105,8 +106,9 @@ button hands the report (a zip) to your mail app instead, and nothing you typed 
 - Android backup and device transfer are off for this app (the library and API key stay on the
   phone); use **Back up** instead.
 - Internet: only Google's Gemini API, Anthropic's Claude API or OpenAI's API over HTTPS, only with your key, only on request;
-  and Send feedback, only when you tap Send: the message, the app and Android versions, the phone model and
-  the sticker count (and the screenshot if you tick it) go to the feedback service, nothing else.
+  and Send feedback, only when you tap Send: the message, the app and Android versions, the phone's name and
+  model, the sticker count, your name or email if you typed one (and the screenshot if you tick it) go to the
+  feedback service, nothing else.
 - Shared images are imported only after you confirm, and never from the app's own files; backups and
   images are size-checked, a backup's stickers are checked and converted as they are read, and its
   total unpacked size is capped (no zip bombs).
