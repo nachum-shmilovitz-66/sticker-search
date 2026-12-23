@@ -11,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,22 +20,20 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Send Feedback: packs the message (and an optional screenshot) into a zip and posts it to the shared
- * feedback service (a Google Apps Script web app that emails it to the feedback inbox). If that fails,
- * the zip goes out through the user's mail app instead. Spec: RDPilot docs/handover/feedback-and-logs.md.
+ * feedback service (on Cloudflare: it keeps reports in the developer's private store and deletes them
+ * after 12 months). If that fails, the zip goes out through the user's mail app instead. Spec: RDPilot docs/handover/feedback-and-logs.md.
  */
 object Feedback {
     const val APP = "Sticker Search"
     const val TO = "shmilovitz.feedback@gmail.com"
     /** Empty turns direct sending off; then every report goes through the mail app. */
-    const val SERVICE_URL = "https://script.google.com/macros/s/AKfycbzwa921ah2KDFvdBzhQYT87iOHxBTOag78MmsEsSZISlR6ZHw11bbXC8QJNmLArL_TegQ/exec"
+    const val SERVICE_URL = "https://app-feedback.yuval-portfolio.workers.dev/feedback"
     /** Not a secret: it ships in every app and only turns away random posts to the public URL. */
     private const val SERVICE_KEY = "shmilovitz-feedback-v1"
     private const val TIMEOUT_MS = 60_000
     private const val MESSAGE_IN_BODY = 1500
-    /** The service refuses zips over 20 MB. */
-    const val MAX_ZIP = 20L * 1024 * 1024
-    /** Google answers the POST with a redirect to this host, where the reply is read. */
-    private val redirectHosts = setOf("script.googleusercontent.com", "script.google.com")
+    /** The service refuses zips over 12 MB; a bigger report takes the mail fallback. */
+    const val MAX_ZIP = 12L * 1024 * 1024
 
     val CATEGORIES = listOf("Problem", "Idea", "Question")
 
@@ -74,11 +71,11 @@ object Feedback {
 
     fun stepText(step: Int, of: Int, text: String) = "Step $step of $of: $text"
     const val PACKING = "Packing your report…"
-    fun uploadingText(bytes: Long) = "Uploading ${sizeText(bytes)} to the feedback inbox…"
+    fun uploadingText(bytes: Long) = "Uploading ${sizeText(bytes)} to the developer…"
     fun elapsedText(seconds: Long, uploading: Boolean) =
         if (uploading) "$seconds s so far. On a slow connection this can take up to a minute." else "$seconds s"
     const val SENT = "✓ Sent. Thank you."
-    const val SENT_DETAIL = "It's in the feedback inbox. This closes by itself."
+    const val SENT_DETAIL = "The developer has it. This closes by itself."
 
     // ---- the report ----
 
@@ -128,7 +125,7 @@ object Feedback {
                 put("screenshot.png", ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
             }
         }
-        if (file.length() > MAX_ZIP) { file.delete(); throw SendException("The report is over 20 MB") }
+        if (file.length() > MAX_ZIP) { file.delete(); throw SendException("The report is over 12 MB") }
         return Report(name, file, subject(version), body(message, name, info), oneLine(contact))
     }
 
@@ -143,17 +140,6 @@ object Feedback {
         .apply { oneLine(r.contact).takeIf { it.isNotEmpty() }?.let { put("contact", it) } }
         .toString()
 
-    /**
-     * Only Google's script hosts over https may answer the POST's redirect. Returns the URL to open,
-     * built from the same parsed URI that passed the check (never the header parsed a second time).
-     */
-    fun redirectTarget(location: String?): URL? = runCatching {
-        val u = URI(location ?: return null)
-        if (u.scheme == "https" && u.host in redirectHosts && u.userInfo == null) u.toURL() else null
-    }.getOrNull()
-
-    fun allowedRedirect(location: String?): Boolean = redirectTarget(location) != null
-
     /** Removes report zips older than [maxAgeMs] (sent ones are deleted right away). */
     fun cleanup(ctx: Context, maxAgeMs: Long = 3600_000) {
         File(ctx.cacheDir, "feedback").listFiles()
@@ -167,7 +153,8 @@ object Feedback {
         if (!j.optBoolean("ok", false)) throw SendException("The service said: ${j.optString("message", "no reason given").take(200)}")
     }
 
-    /** Posts the report to the feedback service. Blocking; call off the main thread. */
+    /** Posts the report to the feedback service. Blocking; call off the main thread. The service answers
+     *  directly, so a redirect is never followed: it counts as a failure. */
     fun send(r: Report, url: String = SERVICE_URL) {
         if (url.isEmpty()) throw SendException("Direct sending is off")
         val body = payload(r).toByteArray()
@@ -182,18 +169,6 @@ object Feedback {
             post.outputStream.use { it.write(body) }
             when (val code = post.responseCode) {
                 200 -> parseReply(post.inputStream.let { Describer.readCapped(it) })
-                301, 302, 303, 307, 308 -> {
-                    val target = redirectTarget(post.getHeaderField("Location"))
-                        ?: throw SendException("The service redirected somewhere unexpected")
-                    val get = (target.openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = false
-                        connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS
-                    }
-                    try {
-                        if (get.responseCode != 200) throw SendException("The service answered ${get.responseCode}")
-                        parseReply(get.inputStream.let { Describer.readCapped(it) })
-                    } finally { get.disconnect() }
-                }
                 else -> throw SendException("The service answered $code")
             }
         } finally { post.disconnect() }

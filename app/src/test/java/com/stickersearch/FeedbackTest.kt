@@ -44,7 +44,7 @@ class FeedbackTest {
 
     @Test fun progressTexts() {
         assertEquals("Step 1 of 2: Packing your report…", Feedback.stepText(1, 2, Feedback.PACKING))
-        assertEquals("Step 2 of 2: Uploading 1.2 MB to the feedback inbox…",
+        assertEquals("Step 2 of 2: Uploading 1.2 MB to the developer…",
             Feedback.stepText(2, 2, Feedback.uploadingText((1.2 * 1024 * 1024).toLong())))
         assertEquals("3 s", Feedback.elapsedText(3, uploading = false))
         assertEquals("12 s so far. On a slow connection this can take up to a minute.", Feedback.elapsedText(12, uploading = true))
@@ -93,21 +93,9 @@ class FeedbackTest {
         assertTrue(j.getString("zipBase64").isNotEmpty())
     }
 
-    @Test fun onlyGoogleScriptHostsMayAnswerTheRedirect() {
-        assertTrue(Feedback.allowedRedirect("https://script.googleusercontent.com/macros/echo?user_content_key=abc"))
-        assertFalse(Feedback.allowedRedirect("http://script.googleusercontent.com/x"))
-        assertFalse(Feedback.allowedRedirect("https://evil.example/x"))
-        assertFalse(Feedback.allowedRedirect("https://script.googleusercontent.com.evil.example/x"))
-        assertFalse(Feedback.allowedRedirect("https://user@script.googleusercontent.com/x"))
-        assertFalse(Feedback.allowedRedirect(null))
-        assertFalse(Feedback.allowedRedirect("not a url"))
-    }
-
-    @Test fun redirectOpensTheUrlThatPassedTheCheck() {
-        val ok = "https://script.googleusercontent.com/macros/echo?user_content_key=abc&lib=x"
-        assertEquals(ok, Feedback.redirectTarget(ok).toString())
-        assertEquals(null, Feedback.redirectTarget("https://evil.example/x"))
-        assertEquals(null, Feedback.redirectTarget("https://script.googleusercontent.com\\@evil.example/x"))
+    @Test fun sendsToTheCloudflareServiceWithItsZipLimit() {
+        assertEquals("https://app-feedback.yuval-portfolio.workers.dev/feedback", Feedback.SERVICE_URL)
+        assertEquals(12L * 1024 * 1024, Feedback.MAX_ZIP)
     }
 
     @Test fun oldReportZipsAreCleanedUp() {
@@ -211,8 +199,12 @@ class FeedbackTest {
         server?.close()
         try { Feedback.send(r, serve(500, "oops")); fail() } catch (_: Feedback.SendException) {}
         server?.close()
-        try { Feedback.send(r, serve(302, "", "https://evil.example/steal")); fail() }
-        catch (e: Feedback.SendException) { assertTrue(e.message!!.contains("redirected")) }
+        // The service never redirects: a redirect is a failure and is not followed, wherever it points.
+        for (to in listOf("https://evil.example/steal", "https://script.googleusercontent.com/macros/echo")) {
+            try { Feedback.send(r, serve(302, "", to)); fail() }
+            catch (e: Feedback.SendException) { assertTrue(e.message!!.contains("302")) }
+            server?.close()
+        }
         try { Feedback.send(r, ""); fail() } catch (_: Feedback.SendException) {}
     }
 

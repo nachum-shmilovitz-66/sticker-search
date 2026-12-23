@@ -96,7 +96,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 phase = FeedbackPhase.Failed(e.message ?: e.javaClass.simpleName, report); return@launch
             }
-            report.zip.delete()   // it's in the inbox now; don't keep the message and screenshot around
+            report.zip.delete()   // the service has it now; don't keep the message and screenshot around
             phase = FeedbackPhase.Sent
             delay(1600)
             onDismiss(); onSent()
@@ -109,7 +109,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
         title = { Text("Send feedback") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Goes straight to the developer's feedback inbox. No account needed.", style = MaterialTheme.typography.bodyMedium)
+                Text("Goes straight to the developer. No account needed.", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Feedback.CATEGORIES.forEach { c ->
                         FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c) })

@@ -782,7 +782,7 @@ class MainActivity : ComponentActivity() {
                     Text("New in 0.4.1", fontWeight = FontWeight.SemiBold)
                     Text("• Security fixes: a shown API key can't be captured in screenshots or Recents, sent feedback files are deleted, and the keyboard clears its last search before leaving an app other than WhatsApp.")
                     Text("New in 0.4.0", fontWeight = FontWeight.SemiBold)
-                    Text("• Send feedback: ⋮ → Send feedback goes straight to the developer's inbox, with a progress display while it sends. If it can't get through, your mail app sends it instead.")
+                    Text("• Send feedback: ⋮ → Send feedback goes straight to the developer, with a progress display while it sends. If it can't get through, your mail app sends it instead.")
                     Text("New in 0.3.7", fontWeight = FontWeight.SemiBold)
                     Text("• Security fixes: safer restore of backup files, stricter checks on images shared to the app, updated libraries.")
                     Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)
