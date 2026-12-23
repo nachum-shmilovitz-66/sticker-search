@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the feedback zips in the cache folder can be handed to a mail app, one at a time. -->
+<!-- Only feedback zips (to a mail app) and downloaded updates (to Android's installer), one file at a time. -->
 <paths>
     <cache-path name="feedback" path="feedback/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

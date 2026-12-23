@@ -6,7 +6,9 @@ import java.util.Collections
 import kotlin.concurrent.thread
 
 /** A local HTTP server that remembers each request body and answers with [code] and [reply]. Never the live service. */
-class FakeServer(@Volatile var code: Int = 200, @Volatile var reply: String = "") : AutoCloseable {
+class FakeServer(@Volatile var code: Int = 200, @Volatile var reply: String = "", @Volatile var headers: String = "") : AutoCloseable {
+    /** Sent instead of [reply] when set. */
+    @Volatile var bytes: ByteArray? = null
     private val socket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
     val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val url = "http://127.0.0.1:${socket.localPort}/x"
@@ -28,9 +30,9 @@ class FakeServer(@Volatile var code: Int = 200, @Volatile var reply: String = ""
                         val body = ByteArray(length); var n = 0
                         while (n < length) { val r = input.read(body, n, length - n); if (r < 0) break; n += r }
                         bodies += String(body, 0, n)
-                        val b = reply.toByteArray()
+                        val b = bytes ?: reply.toByteArray()
                         it.getOutputStream().apply {
-                            write("HTTP/1.1 $code X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush()
+                            write("HTTP/1.1 $code X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n$headers\r\n".toByteArray()); write(b); flush()
                         }
                     }
                 }

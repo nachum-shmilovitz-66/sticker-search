@@ -25,9 +25,9 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * Tells the user when GitHub has a newer release: a card in the app and one notification per version.
- * It only opens the release page; it never downloads or installs anything. Off in Settings means no
- * request and no scheduled job.
+ * Knows whether GitHub has a newer release and tells the user: a green dot on the way to Settings, a card in the
+ * app and one notification per version. [UpdateDownload] downloads it when the user asks. Off in Settings means
+ * no request by itself, no scheduled job and no dot; Check now still works.
  */
 object Updates {
     const val WORK = "update-check"
@@ -56,6 +56,28 @@ object Updates {
         return a.zip(b).firstOrNull { (x, y) -> x != y }?.let { (x, y) -> x > y } ?: false
     }
 
+    /** A published version. [sha256] is GitHub's digest of the APK, null when it gave none. */
+    class Release(val version: String, val size: Long, val sha256: String?, val notes: String)
+
+    fun apkName(version: String) = "sticker-search-$version.apk"
+    /** Built from the checked number, like [pageUrl]: an answer can never choose what is downloaded. */
+    fun apkUrl(version: String) = "${MainActivity.REPO_URL}/releases/download/v$version/${apkName(version)}"
+
+    /** GitHub's answer as a [Release]; throws when it has no usable version or no APK. */
+    fun release(json: String): Release {
+        val j = JSONObject(json)
+        val v = parse(j.optString("tag_name"))?.joinToString(".") ?: throw IOException("No version in the answer")
+        val assets = j.optJSONArray("assets")
+        val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }.firstOrNull { it.optString("name") == apkName(v) }
+            ?: throw IOException("The release has no APK")
+        val sha = Regex("sha256:([0-9a-f]{64})").matchEntire(apk.optString("digest"))?.groupValues?.get(1)
+        return Release(v, apk.optLong("size"), sha, shortNotes(j.optString("body")))
+    }
+
+    /** The release text's list items as plain lines, at most five. */
+    fun shortNotes(body: String): String = body.lines().map { it.trim() }.filter { it.startsWith("- ") }.take(5)
+        .joinToString("\n") { "• " + Feedback.oneLine(it.drop(2).replace("**", ""), 300) }
+
     /** Built from the checked number, so an answer can never choose which page opens. */
     fun pageUrl(version: String): String =
         "${MainActivity.REPO_URL}/releases" + (parse(version)?.let { "/tag/v" + it.joinToString(".") } ?: "")
@@ -65,9 +87,18 @@ object Updates {
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("enabled", true)
     fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit { putBoolean("enabled", on) }; schedule(ctx) }
 
-    /** The newer version found by the last check, or null. */
-    fun available(ctx: Context): String? =
-        prefs(ctx).getString("latest", null)?.takeIf { enabled(ctx) && isNewer(it, installed(ctx)) }
+    /** The newer release found by the last answer, or null. A failed check or a restart doesn't change it. */
+    fun newer(ctx: Context): Release? {
+        val p = prefs(ctx)
+        val v = p.getString("version", null)?.takeIf { isNewer(it, installed(ctx)) } ?: return null
+        return Release(v, p.getLong("size", 0), p.getString("sha256", null), p.getString("notes", "").orEmpty())
+    }
+
+    /** What the dot, the card and the notification tell about: [newer], unless turned off in Settings. */
+    fun available(ctx: Context): String? = if (enabled(ctx)) newer(ctx)?.version else null
+
+    /** When GitHub last answered, or null. */
+    fun lastAnswer(ctx: Context): Long? = prefs(ctx).getLong("answered", 0).takeIf { it > 0 }
 
     /** What the card shows: [available], unless the user tapped Later for that version. */
     fun forCard(ctx: Context): String? = available(ctx)?.takeIf { it != prefs(ctx).getString("later", null) }
@@ -83,15 +114,27 @@ object Updates {
         return passed("answered", DAY_MS) && passed("tried", HOUR_MS)
     }
 
-    /** Asks GitHub for the latest release, if [due]. Blocking; never throws. */
-    fun check(ctx: Context) {
-        if (!due(ctx)) return
+    /**
+     * Asks GitHub for the latest release, if [due] or when the user tapped Check now ([force]). Returns why it
+     * couldn't check, or null. Blocking; never throws.
+     */
+    @Synchronized fun check(ctx: Context, force: Boolean = false): String? {
+        if (!force && !due(ctx)) return null
         prefs(ctx).edit { putLong("tried", System.currentTimeMillis()) }
-        val latest = try { fetch() } catch (_: Exception) { return }
-        prefs(ctx).edit { putLong("answered", System.currentTimeMillis()); putString("latest", latest) }
+        val r = try { fetch() }
+            catch (e: Busy) { return e.message }
+            catch (_: Exception) { return "Couldn't check. Are you online?" }
+        prefs(ctx).edit {
+            remove("latest")   // 0.6.0 kept only the version number
+            putLong("answered", System.currentTimeMillis())
+            putString("version", r.version); putLong("size", r.size); putString("sha256", r.sha256); putString("notes", r.notes)
+        }
+        return null
     }
 
-    private fun fetch(): String {
+    private class Busy(message: String) : IOException(message)
+
+    private fun fetch(): Release {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS
@@ -99,10 +142,12 @@ object Updates {
             setRequestProperty("User-Agent", "Sticker-Search")
         }
         try {
-            if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
+            val code = conn.responseCode
+            if (code == 429 || code == 403 && conn.getHeaderField("X-RateLimit-Remaining") == "0")
+                throw Busy("Couldn't check: GitHub allows 60 questions an hour from one network. Try again later.")
+            if (code != 200) throw IOException("GitHub answered $code")
             val body = Describer.readCapped(conn.inputStream) ?: throw IOException("Reply too big")
-            val v = parse(JSONObject(body).optString("tag_name")) ?: throw IOException("No version in the answer")
-            return v.joinToString(".")
+            return release(body)
         } finally { conn.disconnect() }
     }
 
@@ -116,22 +161,28 @@ object Updates {
         return true
     }
 
-    /** One notification per version; tapping it opens the release on GitHub. */
+    /** One notification per version; tapping it opens Settings at Updates. */
     fun notifyIfNew(ctx: Context) {
         val v = available(ctx) ?: return
         if (v == prefs(ctx).getString("seen", null) || !mayNotify(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "New versions", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(ctx, 2, pageIntent(v), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivities(ctx, 2, screens(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTIFICATION, Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_search)
             .setContentTitle("Sticker Search $v is available")
-            .setContentText("Tap to open it on GitHub")
+            .setContentText("Tap to download and install it")
             .setAutoCancel(true)
             .setContentIntent(open)
             .build())
         markSeen(ctx, v)
     }
+
+    /** Settings, where Updates is at the top, with the app's main screen behind it. */
+    fun screens(ctx: Context) = arrayOf(
+        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Intent(ctx, SettingsActivity::class.java),
+    )
 
     /** Removes the notification once its version is installed. */
     fun clearOldNotification(ctx: Context) {

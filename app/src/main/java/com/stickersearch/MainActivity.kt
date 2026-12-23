@@ -76,6 +76,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.stickersearch.ui.FeedbackDialog
+import com.stickersearch.ui.GreenDot
+import com.stickersearch.ui.UpdateDot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -115,6 +119,9 @@ class MainActivity : ComponentActivity() {
     private var askDescribe by mutableStateOf(0)
     /** A newer version to show a card for, or null. */
     private var update by mutableStateOf<String?>(null)
+    /** Shows the green dot; unlike the card, Later doesn't hide it. */
+    private var newVersion by mutableStateOf(false)
+    private fun refreshUpdate() { update = Updates.forCard(this); newVersion = Updates.available(this) != null }
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
     private class Problem(val title: String, val detail: String, val action: String, val fix: () -> Unit)
@@ -130,6 +137,7 @@ class MainActivity : ComponentActivity() {
             Outbox.settle(applicationContext)
             Updates.schedule(applicationContext)
             Updates.clearOldNotification(this)
+            UpdateDownload.cleanup(this)
         }.start()
         handleShare(intent)
         setContent { StickerTheme { LibraryScreen() } }
@@ -159,10 +167,10 @@ class MainActivity : ComponentActivity() {
         refreshKeyboardState()
         version++
         countNew()
-        update = Updates.forCard(this)
+        refreshUpdate()
         Thread {
             Updates.check(applicationContext)
-            runOnUiThread { update = Updates.forCard(this) }
+            runOnUiThread { refreshUpdate() }
         }.start()
         // Once, and not on a first start: so a new version can be told when only the keyboard is used.
         if (android.os.Build.VERSION.SDK_INT >= 33 && StickerStore.all(this).isNotEmpty() && Updates.shouldAskPermission(this))
@@ -333,12 +341,12 @@ class MainActivity : ComponentActivity() {
                     actions = {
                         IconButton(onClick = { openPicker(newOnly = true) }) { Icon(Icons.Filled.Refresh, "Sync with WhatsApp") }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                            IconButton(onClick = { menu = true }) { UpdateDot(newVersion) { Icon(Icons.Filled.MoreVert, if (newVersion) "More, new version available" else "More") } }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
                                 DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
-                                DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
+                                DropdownMenuItem(text = { Text("Settings") }, trailingIcon = if (newVersion) ({ GreenDot(Modifier.semantics { contentDescription = "new version available" }) }) else null, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
                                     // The screen as it is now, before the dialog covers it (the menu is its own window).
@@ -380,7 +388,7 @@ class MainActivity : ComponentActivity() {
                 update?.let { u ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         LaunchedEffect(u) { Updates.markSeen(this@MainActivity, u) }
-                        UpdateCard(u, onOpen = { openRelease(u) }, onLater = { Updates.later(this@MainActivity, u); update = null })
+                        UpdateCard(u, onOpen = ::openUpdates, onLater = { Updates.later(this@MainActivity, u); update = null })
                     }
                 }
                 for (p in problems) {
@@ -547,10 +555,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openRelease(v: String) {
-        try { startActivity(Updates.pageIntent(v)) }
-        catch (_: android.content.ActivityNotFoundException) { message = "No browser was found to open ${Updates.pageUrl(v)}" }
-    }
+    /** Updates is at the top of Settings. */
+    private fun openUpdates() = startActivity(Intent(this, SettingsActivity::class.java))
 
     @Composable
     private fun UpdateCard(v: String, onOpen: () -> Unit, onLater: () -> Unit) {
@@ -559,10 +565,10 @@ class MainActivity : ComponentActivity() {
                 Icon(Icons.Filled.Info, null)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text("Version $v is available", style = MaterialTheme.typography.titleSmall)
-                    Text("You have ${Updates.installed(this@MainActivity)}. Download the new one from GitHub.", style = MaterialTheme.typography.bodySmall)
+                    Text("You have ${Updates.installed(this@MainActivity)}. The app can download and install the new one.", style = MaterialTheme.typography.bodySmall)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = onOpen) { Text("Open GitHub") }
+                    TextButton(onClick = onOpen) { Text("Update") }
                     TextButton(onClick = onLater) { Text("Later") }
                 }
             }
@@ -868,7 +874,7 @@ class MainActivity : ComponentActivity() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text("Version $version", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     remember { Updates.available(this@MainActivity) }?.let { v ->
-                        TextButton(onClick = { openRelease(v) }) { Text("Version $v is available") }
+                        TextButton(onClick = ::openUpdates) { Text("Version $v is available") }
                     }
                     Text("by Shmilovitz", style = MaterialTheme.typography.titleMedium)
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -97,9 +97,14 @@ to 14 days; after 10 failed answers from the service a report stops trying and w
 
 ### New versions
 
-Once a day the app asks GitHub for the latest release. When there's a newer one, a card in the app and one
-notification say so, and open its GitHub page; nothing is downloaded or installed by itself. **Later** hides the
-card for that version. Turn it off in Settings → **Tell me about new versions**.
+Once a day the app asks GitHub for the latest release. When there's a newer one, a green dot appears on the
+keyboard's gear and on the ⋮ menu, with a card in the app and one notification. **Settings → Updates** shows what's
+new and has **Download and install**: the app downloads the APK itself, checks it, and Android asks before it
+installs. The first time, Android also asks you to allow installs from Sticker Search. **Check now** checks at once;
+turning off **Tell me about new versions** stops the daily check, the dot and the notification.
+
+Before Android is asked, the file must have the size and SHA-256 digest GitHub published, this app's package name,
+the installed app's signing certificate and a higher version code; otherwise it's deleted.
 
 ### Settings (⋮ → Settings)
 
@@ -110,7 +115,7 @@ card for that version. Turn it off in Settings → **Tell me about new versions*
   export Gemini's, Claude's or OpenAI's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added
   again start without any).
-- **Updates**: tell me about new versions, on or off.
+- **Updates**: the new version and its download, Check now, and tell me about new versions (on or off).
 
 ## Privacy and security
 
@@ -125,7 +130,8 @@ card for that version. Turn it off in Settings → **Tell me about new versions*
   feedback service on Cloudflare (kept in the developer's private store, deleted after 12 months), nothing else. A report that
   couldn't be sent stays in the app's private storage until it's sent, and never enters a backup. Once a day the app
   reads its latest version number from GitHub, which sends nothing about you (GitHub sees the request's IP address);
-  Settings turns it off.
+  Settings turns it off. An
+  update is downloaded from GitHub only when you ask for it.
 - Shared images are imported only after you confirm, and never from the app's own files; backups and
   images are size-checked, a backup's stickers are checked and converted as they are read, and its
   total unpacked size is capped (no zip bombs).
@@ -183,7 +189,8 @@ that APK attached.
 | `ClaudeDescriber.kt` | Claude client (official Anthropic Java SDK) for writing descriptions |
 | `Feedback.kt`, `ui/FeedbackDialog.kt` | Send feedback: the report zip, the feedback service call, the mail fallback, and the dialog with its progress display |
 | `Outbox.kt` | Feedback reports waiting to be sent, and the background job that sends them |
-| `Updates.kt` | The daily new-version check: the card's data, the notification, the GitHub link |
+| `Updates.kt` | The new-version check: when to ask GitHub, what's known, the notification |
+| `UpdateDownload.kt`, `ApkCheck.kt` | Downloads an update, checks it, and hands it to Android's installer |
 | `OpenAiDescriber.kt` | OpenAI client (Chat Completions over HTTPS) for writing descriptions |
 | `Backup.kt` | Backup/restore zip, description files |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |

@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -27,11 +26,16 @@ class UpdatesTest {
     private val prefs get() = ctx.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val nm get() = ctx.getSystemService(NotificationManager::class.java)
 
+    private val sha = "ab".repeat(32)
+    private fun answer(v: String, asset: String = "sticker-search-$v.apk", digest: String = "sha256:$sha") =
+        """{"tag_name":"v$v","html_url":"https://evil.example/","body":"**Title**\n\n- First **thing**\n- Second\n\nEnd",
+           "assets":[{"name":"other.zip","size":1},{"name":"$asset","size":123,"digest":"$digest","browser_download_url":"https://evil.example/x.apk"}]}"""
+
     @Before fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
         prefs.edit().clear().commit()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        server = FakeServer(reply = """{"tag_name":"v99.1.0","html_url":"https://evil.example/"}""")
+        server = FakeServer(reply = answer("99.1.0"))
         Updates.url = server.url
         shadowOf(ctx as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -51,6 +55,7 @@ class UpdatesTest {
         val v = Updates.available(ctx)!!
         assertEquals("99.1.0", v)
         assertEquals("https://github.com/nachum-shmilovitz-66/sticker-search/releases/tag/v99.1.0", Updates.pageUrl(v))
+        assertEquals("https://github.com/nachum-shmilovitz-66/sticker-search/releases/download/v99.1.0/sticker-search-99.1.0.apk", Updates.apkUrl(v))
         assertEquals("https://github.com/nachum-shmilovitz-66/sticker-search/releases", Updates.pageUrl("../../evil"))
     }
 
@@ -69,7 +74,7 @@ class UpdatesTest {
     }
 
     @Test fun badAnswersAreIgnored() {
-        for (bad in listOf("<html>", "{}", """{"tag_name":"latest"}""", "")) {
+        for (bad in listOf("<html>", "{}", """{"tag_name":"latest"}""", "", """{"tag_name":"v99.1.0"}""", answer("99.1.0", asset = "app-debug.apk"))) {
             prefs.edit().clear().commit()
             server.reply = bad
             Updates.check(ctx)
@@ -83,17 +88,15 @@ class UpdatesTest {
         Updates.later(ctx, "99.1.0")
         assertNull(Updates.forCard(ctx))
         assertEquals("About still shows it", "99.1.0", Updates.available(ctx))
-        prefs.edit().putString("latest", "99.2.0").commit()
+        server.reply = answer("99.2.0"); assertNull(Updates.check(ctx, force = true))
         assertEquals("99.2.0", Updates.forCard(ctx))
     }
 
-    @Test fun oneNotificationPerVersionThatOpensGitHub() {
+    @Test fun oneNotificationPerVersionThatOpensSettings() {
         Updates.check(ctx)
         Updates.notifyIfNew(ctx)
         val n = shadowOf(nm).allNotifications.single()
-        val intent = shadowOf(n.contentIntent).savedIntent
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals(Updates.pageUrl("99.1.0"), intent.dataString)
+        assertEquals(SettingsActivity::class.java.name, shadowOf(n.contentIntent).savedIntents.last().component!!.className)
         nm.cancelAll()
         Updates.notifyIfNew(ctx)
         assertTrue(shadowOf(nm).allNotifications.isEmpty())
@@ -112,11 +115,40 @@ class UpdatesTest {
         fun jobs() = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(Updates.WORK).get().filter { !it.state.isFinished }
         Updates.schedule(ctx); Updates.schedule(ctx)
         assertEquals(1, jobs().size)
-        prefs.edit().putString("latest", "99.1.0").commit()
+        prefs.edit().putString("version", "99.1.0").commit()
         Updates.setEnabled(ctx, false)
         assertTrue(jobs().isEmpty())
         Updates.check(ctx)
         assertTrue(server.bodies.isEmpty())
         assertNull(Updates.available(ctx))
+        assertNull("Check now still works", Updates.check(ctx, force = true))
+        assertEquals("99.1.0", Updates.newer(ctx)!!.version)
+        assertNull("but no dot", Updates.available(ctx))
+    }
+
+    @Test fun theReleaseHasTheFilesSizeDigestAndShortNotes() {
+        val r = Updates.release(answer("99.1.0"))
+        assertEquals(123L, r.size)
+        assertEquals(sha, r.sha256)
+        assertEquals("• First thing\n• Second", r.notes)
+        assertNull(Updates.release(answer("99.1.0", digest = "md5:1")).sha256)
+    }
+
+    /** The dot follows [Updates.available]: only installing the newest version takes it away. */
+    @Test fun theDotStaysAfterAFailedCheckAndARestartAndGoesWithTheUpdate() {
+        Updates.check(ctx)
+        server.code = 500
+        assertTrue(Updates.check(ctx, force = true)!!.startsWith("Couldn't check"))
+        assertEquals("99.1.0", Updates.available(ctx))
+        // A new process reads the same file; everything the dot needs is in it.
+        assertEquals(setOf("tried", "answered", "version", "size", "sha256", "notes"), prefs.all.keys)
+        shadowOf(ctx.packageManager).getInternalMutablePackageInfo(ctx.packageName).versionName = "99.1.0"
+        assertNull(Updates.available(ctx))
+    }
+
+    @Test fun tooManyQuestionsIsSaidAndIsNotUpToDate() {
+        server.code = 403; server.headers = "X-RateLimit-Remaining: 0\r\n"
+        assertTrue(Updates.check(ctx)!!.contains("60 questions an hour"))
+        assertNull(Updates.lastAnswer(ctx))
     }
 }

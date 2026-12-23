@@ -48,6 +48,7 @@ class StickerKeyboardService : InputMethodService() {
     private lateinit var pal: KeyboardPalette
     private lateinit var queryView: TextView
     private lateinit var clearBtn: ImageView
+    private var settingsBtn: ImageView? = null
     private lateinit var emptyView: TextView
     private lateinit var results: FrameLayout
     private lateinit var keys: LinearLayout
@@ -97,7 +98,9 @@ class StickerKeyboardService : InputMethodService() {
         clearBtn = iconButton(R.drawable.ic_close, "Clear search", size = 32) { query.clear(); refresh() }
         search.addView(clearBtn)
         bar.addView(search, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
-        bar.addView(iconButton(R.drawable.ic_settings, "Sticker Search settings") { openManager() })
+        settingsBtn = iconButton(R.drawable.ic_settings, "") { openManager() }
+        bar.addView(settingsBtn)
+        updateDot()
         root.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
 
         // ---- results ----
@@ -149,6 +152,7 @@ class StickerKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        updateDot()
         // WhatsApp only: anywhere else, hand the user straight back to their usual keyboard.
         // (Android always lists a keyboard for every app; this is as close to "only in WhatsApp" as it gets.)
         if (info.packageName !in WHATSAPP_APPS) {
@@ -398,7 +402,24 @@ class StickerKeyboardService : InputMethodService() {
         if (!switchToPreviousInputMethod()) imm().showInputMethodPicker()
     }
 
+    /** The green dot on the gear while a newer version is known; the gear then opens Settings, where Updates is. */
+    private fun updateDot() {
+        val button = settingsBtn ?: return
+        val new = Updates.available(this) != null
+        button.contentDescription = if (new) "Sticker Search settings, new version available" else "Sticker Search settings"
+        button.foreground = if (!new) null else android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(com.stickersearch.ui.successGreen(pal.dark))
+            setStroke(dp(2), pal.background)
+        })).apply {
+            setLayerSize(0, dp(13), dp(13))
+            setLayerGravity(0, Gravity.TOP or Gravity.END)
+            setLayerInset(0, 0, dp(5), dp(5), 0)
+        }
+    }
+
     private fun openManager() {
+        if (Updates.available(this) != null) { startActivities(Updates.screens(this)); return }
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

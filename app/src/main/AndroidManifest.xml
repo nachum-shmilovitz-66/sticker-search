@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To hand a downloaded update of this app to Android's installer, which asks the user. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- To check that WhatsApp is installed (Android 11+ hides other apps otherwise). -->
     <queries>
@@ -88,7 +90,7 @@
         <receiver
             android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
             tools:node="remove" />
-        <!-- Hands a feedback zip to the user's mail app when direct sending fails. -->
+        <!-- Hands a feedback zip to the user's mail app, or a downloaded update to Android's installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.stickersearch.feedback"
