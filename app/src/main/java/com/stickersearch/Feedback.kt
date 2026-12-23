@@ -36,9 +36,13 @@ object Feedback {
     const val MAX_ZIP = 12L * 1024 * 1024
 
     val CATEGORIES = listOf("Problem", "Idea", "Question")
+    /** "How bad is it?": the button's label and the `impact` value sent. Optional and never remembered. */
+    val IMPACTS = listOf("Can't work" to "blocked", "Annoying" to "annoying", "Just an idea" to "idea")
+    private fun impactOrEmpty(v: String?) = v?.takeIf { x -> IMPACTS.any { it.second == x } }.orEmpty()
 
     /** [contact] is the optional "Your name or email", already cleaned with [oneLine]; empty when not given. */
-    class Report(val zipName: String, val zip: File, val subject: String, val body: String, val contact: String = "")
+    /** [impact] is "blocked", "annoying", "idea" or empty when nothing was chosen. */
+    class Report(val zipName: String, val zip: File, val subject: String, val body: String, val contact: String = "", val impact: String = "")
 
     /** One line (control characters become spaces), trimmed, at most [max] characters. */
     fun oneLine(s: String?, max: Int = 100): String =
@@ -110,7 +114,7 @@ object Feedback {
     private fun folder(ctx: Context) = File(ctx.cacheDir, "feedback").apply { mkdirs() }
 
     /** Builds the zip in the cache folder. Blocking; call off the main thread. */
-    fun pack(ctx: Context, version: String, category: String, message: String, screenshot: Bitmap?, contact: String = ""): Report {
+    fun pack(ctx: Context, version: String, category: String, message: String, screenshot: Bitmap?, contact: String = "", impact: String = ""): Report {
         val dir = folder(ctx)
         // Earlier reports were sent or mailed already; keep only the last hour's, for a mail app that reads late.
         cleanup(ctx)
@@ -126,7 +130,7 @@ object Feedback {
             }
         }
         if (file.length() > MAX_ZIP) { file.delete(); throw SendException("The report is over 12 MB") }
-        return Report(name, file, subject(version), body(message, name, info), oneLine(contact))
+        return Report(name, file, subject(version), body(message, name, info), oneLine(contact), impactOrEmpty(impact))
     }
 
     /** The request JSON, written field by field (no reflection, so R8 can't break it). */
@@ -138,6 +142,7 @@ object Feedback {
         .put("zipName", r.zipName)
         .put("zipBase64", Base64.encodeToString(r.zip.readBytes(), Base64.NO_WRAP))
         .apply { oneLine(r.contact).takeIf { it.isNotEmpty() }?.let { put("contact", it) } }
+        .apply { impactOrEmpty(r.impact).takeIf { it.isNotEmpty() }?.let { put("impact", it) } }
         .toString()
 
     /** Removes report zips older than [maxAgeMs] (sent ones are deleted right away). */

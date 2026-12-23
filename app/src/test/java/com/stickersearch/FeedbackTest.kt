@@ -156,6 +156,19 @@ class FeedbackTest {
         assertFalse(prefs.contains("feedback_contact"))
     }
 
+    @Test fun impactIsSentOnlyWhenChosenAndOnlyAsAKnownValue() {
+        assertEquals(listOf("blocked", "annoying", "idea"), Feedback.IMPACTS.map { it.second })
+        assertEquals(listOf("Can't work", "Annoying", "Just an idea"), Feedback.IMPACTS.map { it.first })
+        for (v in listOf("blocked", "annoying", "idea")) {
+            val j = JSONObject(Feedback.payload(Feedback.pack(ctx, "0.5.1", "Problem", "hi", null, impact = v)))
+            assertEquals(v, j.getString("impact"))
+        }
+        for (v in listOf("", "urgent", "Blocked")) {
+            val j = JSONObject(Feedback.payload(Feedback.pack(ctx, "0.5.1", "Problem", "hi", null, impact = v)))
+            assertFalse("impact sent for '$v'", j.has("impact"))
+        }
+    }
+
     @Test fun repliesOtherThanOkTrueAreFailures() {
         Feedback.parseReply("""{"ok":true,"message":"sent"}""")
         for (bad in listOf("""{"ok":false,"message":"unknown app"}""", "<html>error</html>", "", null)) {

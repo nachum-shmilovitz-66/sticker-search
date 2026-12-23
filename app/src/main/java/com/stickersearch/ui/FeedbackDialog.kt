@@ -65,6 +65,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
     var text by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf(Feedback.savedContact(ctx)) }
     var category by remember { mutableStateOf(Feedback.CATEGORIES.first()) }
+    var impact by remember { mutableStateOf("") }   // "How bad is it?": optional, not remembered
     var withShot by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf<FeedbackPhase>(FeedbackPhase.Editing) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -84,7 +85,7 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
         Feedback.saveContact(ctx, contact)   // remembered for next time; an empty field forgets it
         scope.launch {
             val report = try {
-                withContext(Dispatchers.IO) { Feedback.pack(ctx, version, category, text, screenshot.takeIf { withShot }, contact) }
+                withContext(Dispatchers.IO) { Feedback.pack(ctx, version, category, text, screenshot.takeIf { withShot }, contact, impact) }
             } catch (e: Throwable) {   // Throwable: a big screenshot can run the phone out of memory
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 phase = FeedbackPhase.Failed("Couldn't pack the report: ${e.message ?: e.javaClass.simpleName}", null); return@launch
@@ -120,6 +121,14 @@ fun FeedbackDialog(version: String, screenshot: Bitmap?, onDismiss: () -> Unit, 
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("feedback-message"),
                     placeholder = { Text("What happened, or what would you like?") },
                 )
+                Text("How bad is it? (optional)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("feedback-impact")) {
+                    Feedback.IMPACTS.forEach { (label, value) ->
+                        // A second tap on the chosen one clears it.
+                        FilterChip(selected = impact == value, onClick = { impact = if (impact == value) "" else value },
+                            enabled = !busy, label = { Text(label) })
+                    }
+                }
                 OutlinedTextField(
                     value = contact, onValueChange = { contact = it.take(100) }, enabled = !busy, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("feedback-contact"),

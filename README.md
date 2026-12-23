@@ -84,7 +84,9 @@ Write what happened or what you'd like, pick Problem, Idea or Question, and opti
 screenshot of the app. It goes straight to the developer through the shared feedback service,
 with no account; the report is kept in the developer's private store (on Cloudflare) and deleted
 after 12 months. The optional **Your name or email** lets the developer know who
-sent it and reply; it's remembered for next time, and clearing the field forgets it. While it sends, the dialog shows **Step 1 of 2: Packing your
+sent it and reply; it's remembered for next time, and clearing the field forgets it. The optional
+**How bad is it?** row (Can't work, Annoying, Just an idea) tells the developer how much it hurts;
+tap the chosen one again to clear it, and it isn't remembered. While it sends, the dialog shows **Step 1 of 2: Packing your
 report…**, then **Step 2 of 2: Uploading 1.2 MB to the developer…** with the seconds so far,
 and closes by itself after **✓ Sent. Thank you.** If the service can't be reached, the **Email**
 button hands the report (a zip) to your mail app instead, and nothing you typed is lost.
