@@ -113,6 +113,8 @@ class MainActivity : ComponentActivity() {
     private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Stickers waiting for the user to confirm a paid Describe all (Claude or OpenAI); 0 when not asking. */
     private var askDescribe by mutableStateOf(0)
+    /** A newer version to show a card for, or null. */
+    private var update by mutableStateOf<String?>(null)
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
     private class Problem(val title: String, val detail: String, val action: String, val fix: () -> Unit)
@@ -123,7 +125,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        Thread { Feedback.cleanup(this) }.start()   // report zips a mail app had its chance to read
+        Thread {
+            Feedback.cleanup(this)   // report zips a mail app had its chance to read
+            Outbox.settle(applicationContext)
+            Updates.schedule(applicationContext)
+            Updates.clearOldNotification(this)
+        }.start()
         handleShare(intent)
         setContent { StickerTheme { LibraryScreen() } }
     }
@@ -152,6 +159,14 @@ class MainActivity : ComponentActivity() {
         refreshKeyboardState()
         version++
         countNew()
+        update = Updates.forCard(this)
+        Thread {
+            Updates.check(applicationContext)
+            runOnUiThread { update = Updates.forCard(this) }
+        }.start()
+        // Once, and not on a first start: so a new version can be told when only the keyboard is used.
+        if (android.os.Build.VERSION.SDK_INT >= 33 && StickerStore.all(this).isNotEmpty() && Updates.shouldAskPermission(this))
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     /**
@@ -362,6 +377,12 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SearchField(query) { query = it } }
+                update?.let { u ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LaunchedEffect(u) { Updates.markSeen(this@MainActivity, u) }
+                        UpdateCard(u, onOpen = { openRelease(u) }, onLater = { Updates.later(this@MainActivity, u); update = null })
+                    }
+                }
                 for (p in problems) {
                     item(span = { GridItemSpan(maxLineSpan) }) { ProblemCard(p) }
                 }
@@ -522,6 +543,28 @@ class MainActivity : ComponentActivity() {
                     Text(p.detail, style = MaterialTheme.typography.bodySmall)
                 }
                 FilledTonalButton(onClick = p.fix) { Text(p.action) }
+            }
+        }
+    }
+
+    private fun openRelease(v: String) {
+        try { startActivity(Updates.pageIntent(v)) }
+        catch (_: android.content.ActivityNotFoundException) { message = "No browser was found to open ${Updates.pageUrl(v)}" }
+    }
+
+    @Composable
+    private fun UpdateCard(v: String, onOpen: () -> Unit, onLater: () -> Unit) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Info, null)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text("Version $v is available", style = MaterialTheme.typography.titleSmall)
+                    Text("You have ${Updates.installed(this@MainActivity)}. Download the new one from GitHub.", style = MaterialTheme.typography.bodySmall)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onOpen) { Text("Open GitHub") }
+                    TextButton(onClick = onLater) { Text("Later") }
+                }
             }
         }
     }
@@ -820,6 +863,9 @@ class MainActivity : ComponentActivity() {
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text("Version $version", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    remember { Updates.available(this@MainActivity) }?.let { v ->
+                        TextButton(onClick = { openRelease(v) }) { Text("Version $v is available") }
+                    }
                     Text("by Shmilovitz", style = MaterialTheme.typography.titleMedium)
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text(
@@ -827,7 +873,7 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        "Your stickers and descriptions stay on this phone. The internet is used only when you describe stickers with Gemini, Claude or OpenAI, with your own key.",
+                        "Your stickers and descriptions stay on this phone. The internet is used only to describe stickers with your own AI key, to send feedback you write, and to check GitHub for a new version once a day (you can turn that off in Settings).",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -171,9 +171,26 @@ class FeedbackTest {
 
     @Test fun repliesOtherThanOkTrueAreFailures() {
         Feedback.parseReply("""{"ok":true,"message":"sent"}""")
-        for (bad in listOf("""{"ok":false,"message":"unknown app"}""", "<html>error</html>", "", null)) {
+        for (bad in listOf("""{"ok":false,"message":"unknown app"}""", "<html>error</html>", "", null, "{}", """{"ok":"true"}""")) {
             try { Feedback.parseReply(bad); fail("accepted $bad") } catch (_: Feedback.SendException) {}
         }
+    }
+
+    /** Final only when our own JSON says no without asking for a retry; a stranger's page is tried again. */
+    @Test fun onlyOurOwnRefusalIsFinal() {
+        fun failure(body: String?) = try { Feedback.parseReply(body); null } catch (e: Feedback.SendException) { e }!!
+        assertTrue(failure("""{"ok":false,"message":"too large"}""").final)
+        failure("""{"ok":false,"message":"busy","retry":true}""").let { assertFalse(it.final); assertTrue(it.busy) }
+        for (page in listOf("<html>Sign in to Wi-Fi</html>", "{}", """{"error":"x"}""", null)) assertFalse(failure(page).final)
+    }
+
+    @Test fun everyReportHasItsOwnRandomId() {
+        val ids = (1..50).map { Feedback.newId() }
+        assertTrue(ids.all { Regex("[0-9a-f]{32}").matches(it) })
+        assertEquals(50, ids.toSet().size)
+        val r = Feedback.pack(ctx, "0.6.0", "Problem", "hi", null)
+        assertEquals(r.id, JSONObject(Feedback.payload(r)).getString("id"))
+        assertFalse(r.body.contains(r.id))
     }
 
     /** A one-route HTTP server on localhost (the JDK's HttpServer isn't on Android's classpath). */

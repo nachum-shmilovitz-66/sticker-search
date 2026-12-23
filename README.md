@@ -88,8 +88,18 @@ sent it and reply; it's remembered for next time, and clearing the field forgets
 **How bad is it?** row (Can't work, Annoying, Just an idea) tells the developer how much it hurts;
 tap the chosen one again to clear it, and it isn't remembered. While it sends, the dialog shows **Step 1 of 2: Packing your
 report…**, then **Step 2 of 2: Uploading 1.2 MB to the developer…** with the seconds so far,
-and closes by itself after **✓ Sent. Thank you.** If the service can't be reached, the **Email**
-button hands the report (a zip) to your mail app instead, and nothing you typed is lost.
+and closes by itself after **✓ Sent. Thank you.**
+
+If it can't be sent (no connection, or the service is busy), the report is saved on the phone and sent by
+itself when you're online, even if the app is closed. Until then the feedback window lists it under **Not sent
+yet**, with **Send now**, **Send by email instead** and **Delete**. At most 5 reports (30 MB in all) wait, for up
+to 14 days; after 10 failed answers from the service a report stops trying and waits for you there.
+
+### New versions
+
+Once a day the app asks GitHub for the latest release. When there's a newer one, a card in the app and one
+notification say so, and open its GitHub page; nothing is downloaded or installed by itself. **Later** hides the
+card for that version. Turn it off in Settings → **Tell me about new versions**.
 
 ### Settings (⋮ → Settings)
 
@@ -100,6 +110,7 @@ button hands the report (a zip) to your mail app instead, and nothing you typed 
   export Gemini's, Claude's or OpenAI's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added
   again start without any).
+- **Updates**: tell me about new versions, on or off.
 
 ## Privacy and security
 
@@ -111,7 +122,10 @@ button hands the report (a zip) to your mail app instead, and nothing you typed 
 - Internet: only Google's Gemini API, Anthropic's Claude API or OpenAI's API over HTTPS, only with your key, only on request;
   and Send feedback, only when you tap Send: the message, the app and Android versions, the phone's name and
   model, the sticker count, your name or email if you typed one (and the screenshot if you tick it) go to the
-  feedback service on Cloudflare (kept in the developer's private store, deleted after 12 months), nothing else.
+  feedback service on Cloudflare (kept in the developer's private store, deleted after 12 months), nothing else. A report that
+  couldn't be sent stays in the app's private storage until it's sent, and never enters a backup. Once a day the app
+  reads its latest version number from GitHub, which sends nothing about you (GitHub sees the request's IP address);
+  Settings turns it off.
 - Shared images are imported only after you confirm, and never from the app's own files; backups and
   images are size-checked, a backup's stickers are checked and converted as they are read, and its
   total unpacked size is capped (no zip bombs).
@@ -168,6 +182,8 @@ that APK attached.
 | `Describer.kt` | Provider choice and Google Gemini client for writing descriptions |
 | `ClaudeDescriber.kt` | Claude client (official Anthropic Java SDK) for writing descriptions |
 | `Feedback.kt`, `ui/FeedbackDialog.kt` | Send feedback: the report zip, the feedback service call, the mail fallback, and the dialog with its progress display |
+| `Outbox.kt` | Feedback reports waiting to be sent, and the background job that sends them |
+| `Updates.kt` | The daily new-version check: the card's data, the notification, the GitHub link |
 | `OpenAiDescriber.kt` | OpenAI client (Chat Completions over HTTPS) for writing descriptions |
 | `Backup.kt` | Backup/restore zip, description files |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |

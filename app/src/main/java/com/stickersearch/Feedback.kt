@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,7 +22,8 @@ import java.util.zip.ZipOutputStream
 /**
  * Send Feedback: packs the message (and an optional screenshot) into a zip and posts it to the shared
  * feedback service (on Cloudflare: it keeps reports in the developer's private store and deletes them
- * after 12 months). If that fails, the zip goes out through the user's mail app instead. Spec: RDPilot docs/handover/feedback-and-logs.md.
+ * after 12 months). A report that can't be sent is kept and sent later by [Outbox]; the user's mail app is
+ * the other way. Spec: RDPilot docs/handover/feedback-and-logs.md.
  */
 object Feedback {
     const val APP = "Sticker Search"
@@ -42,7 +44,14 @@ object Feedback {
 
     /** [contact] is the optional "Your name or email", already cleaned with [oneLine]; empty when not given. */
     /** [impact] is "blocked", "annoying", "idea" or empty when nothing was chosen. */
-    class Report(val zipName: String, val zip: File, val subject: String, val body: String, val contact: String = "", val impact: String = "")
+    /** [id] stays the same on every try, so the service stores a report once; never log it. */
+    class Report(
+        val zipName: String, val zip: File, val subject: String, val body: String, val contact: String = "", val impact: String = "",
+        val id: String = newId(), val created: Long = System.currentTimeMillis(), val firstWords: String = "",
+    )
+
+    val ID = Regex("[0-9a-f]{32}")
+    fun newId(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xff) }
 
     /** One line (control characters become spaces), trimmed, at most [max] characters. */
     fun oneLine(s: String?, max: Int = 100): String =
@@ -64,7 +73,11 @@ object Feedback {
         prefs(ctx).edit().apply { if (c.isEmpty()) remove(CONTACT_KEY) else putString(CONTACT_KEY, c) }.apply()
     }
 
-    class SendException(message: String) : IOException(message)
+    /**
+     * A server answered, but not with "sent". [final]: our service refused the report for good. Anything else can
+     * be tried again; [busy] when the service itself asked for that. No answer at all is a plain IOException.
+     */
+    class SendException(message: String, val final: Boolean = false, val busy: Boolean = false) : IOException(message)
 
     // ---- text shown while sending ----
 
@@ -130,12 +143,14 @@ object Feedback {
             }
         }
         if (file.length() > MAX_ZIP) { file.delete(); throw SendException("The report is over 12 MB") }
-        return Report(name, file, subject(version), body(message, name, info), oneLine(contact), impactOrEmpty(impact))
+        return Report(name, file, subject(version), body(message, name, info), oneLine(contact), impactOrEmpty(impact),
+            firstWords = oneLine(message, 60))
     }
 
     /** The request JSON, written field by field (no reflection, so R8 can't break it). */
     fun payload(r: Report): String = JSONObject()
         .put("key", SERVICE_KEY)
+        .put("id", r.id)
         .put("app", APP)
         .put("subject", r.subject)
         .put("body", r.body)
@@ -155,13 +170,16 @@ object Feedback {
     /** The service always answers 200 with {"ok": true|false, "message": "..."}; anything else is a failure. */
     fun parseReply(body: String?) {
         val j = runCatching { JSONObject(body ?: "") }.getOrNull() ?: throw SendException("The service gave an unexpected answer")
-        if (!j.optBoolean("ok", false)) throw SendException("The service said: ${j.optString("message", "no reason given").take(200)}")
+        val ok = j.opt("ok") as? Boolean ?: throw SendException("The service gave an unexpected answer")
+        if (ok) return
+        val retry = j.optBoolean("retry", false)
+        throw SendException("The service said: ${oneLine(j.optString("message", "no reason given"), 200)}", final = !retry, busy = retry)
     }
 
     /** Posts the report to the feedback service. Blocking; call off the main thread. The service answers
      *  directly, so a redirect is never followed: it counts as a failure. */
     fun send(r: Report, url: String = SERVICE_URL) {
-        if (url.isEmpty()) throw SendException("Direct sending is off")
+        if (url.isEmpty()) throw SendException("Direct sending is off", final = true)
         val body = payload(r).toByteArray()
         val post = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true

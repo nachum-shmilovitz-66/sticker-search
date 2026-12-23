@@ -234,6 +234,15 @@ class SettingsActivity : ComponentActivity() {
                 Action("Remove all stickers", "Start over with an empty library. WhatsApp's own files are never touched.") { confirmClear = true }
 
                 Divider()
+                Section("Updates")
+                var updates by remember { mutableStateOf(Updates.enabled(this@SettingsActivity)) }
+                Toggle("Tell me about new versions", "Checks GitHub once a day. Nothing is downloaded by itself.", updates) {
+                    updates = it; Updates.setEnabled(this@SettingsActivity, it)
+                    if (it && android.os.Build.VERSION.SDK_INT >= 33 && !Updates.mayNotify(this@SettingsActivity))
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+                }
+
+                Divider()
                 Section("Diagnostics")
                 Text(
                     "Last chat box: " + (prefs.lastTarget ?: "none yet"),
