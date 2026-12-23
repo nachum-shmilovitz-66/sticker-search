@@ -12,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -49,7 +50,8 @@ fun GreenDot(modifier: Modifier = Modifier) = Box(
 @Composable
 fun UpdateDot(show: Boolean, icon: @Composable () -> Unit) = Box {
     icon()
-    if (show) GreenDot(Modifier.align(Alignment.TopEnd))
+    // Out to the corner: at the icon's own edge it would cover the top dot of the three-dot menu.
+    if (show) GreenDot(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-3).dp))
 }
 
 /** First frame of an image, decoded off the main thread through the shared thumbnail cache. */

@@ -134,6 +134,16 @@ class UpdatesTest {
         assertNull(Updates.release(answer("99.1.0", digest = "md5:1")).sha256)
     }
 
+    @Test fun theTimeToTryAgainComesFromGitHub() {
+        val now = 1798057842_000L
+        assertEquals(now + 90_000, Updates.retryAt("90", "1798058073", now))
+        assertEquals(1798058073_000L, Updates.retryAt(null, "1798058073", now))
+        for (bad in listOf(null, "", "soon", "-5", "1", "99999999999999999")) assertNull(bad, Updates.retryAt(null, bad, now))
+        val utc = java.time.ZoneId.of("UTC")
+        assertTrue(Updates.busyText(1798058073_000L, utc).endsWith("Try again at 20:35."))   // 20:34:33, rounded up
+        assertTrue(Updates.busyText(null, utc).endsWith("Try again later."))
+    }
+
     /** The dot follows [Updates.available]: only installing the newest version takes it away. */
     @Test fun theDotStaysAfterAFailedCheckAndARestartAndGoesWithTheUpdate() {
         Updates.check(ctx)
@@ -147,8 +157,9 @@ class UpdatesTest {
     }
 
     @Test fun tooManyQuestionsIsSaidAndIsNotUpToDate() {
-        server.code = 403; server.headers = "X-RateLimit-Remaining: 0\r\n"
-        assertTrue(Updates.check(ctx)!!.contains("60 questions an hour"))
+        val reset = System.currentTimeMillis() / 1000 + 600
+        server.code = 403; server.headers = "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: $reset\r\n"
+        assertEquals(Updates.busyText(reset * 1000), Updates.check(ctx))
         assertNull(Updates.lastAnswer(ctx))
     }
 }

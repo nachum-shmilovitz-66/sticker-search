@@ -22,6 +22,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -134,6 +138,18 @@ object Updates {
 
     private class Busy(message: String) : IOException(message)
 
+    /** When GitHub says to ask again: Retry-After (seconds from now), else the limit's reset (seconds since 1970). */
+    fun retryAt(retryAfter: String?, reset: String?, now: Long): Long? {
+        val at = retryAfter?.trim()?.toLongOrNull()?.takeIf { it in 0..86_400 }?.let { now + it * 1000 }
+            ?: reset?.trim()?.toLongOrNull()?.takeIf { it in 0..(now / 1000 + 86_400) }?.let { it * 1000 }
+        return at?.takeIf { it >= now }
+    }
+
+    /** The time is rounded up to a whole minute, so trying at the shown time works. */
+    fun busyText(at: Long?, zone: ZoneId = ZoneId.systemDefault()): String =
+        "Couldn't check: this network has used up GitHub's limit for now. Try again " +
+            (at?.let { "at " + DateTimeFormatter.ofPattern("HH:mm", Locale.US).format(Instant.ofEpochMilli(it + 59_999).atZone(zone)) } ?: "later") + "."
+
     private fun fetch(): Release {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
@@ -143,8 +159,9 @@ object Updates {
         }
         try {
             val code = conn.responseCode
-            if (code == 429 || code == 403 && conn.getHeaderField("X-RateLimit-Remaining") == "0")
-                throw Busy("Couldn't check: GitHub allows 60 questions an hour from one network. Try again later.")
+            val wait = conn.getHeaderField("Retry-After")
+            if (code == 429 || code == 403 && (wait != null || conn.getHeaderField("X-RateLimit-Remaining") == "0"))
+                throw Busy(busyText(retryAt(wait, conn.getHeaderField("X-RateLimit-Reset"), System.currentTimeMillis())))
             if (code != 200) throw IOException("GitHub answered $code")
             val body = Describer.readCapped(conn.inputStream) ?: throw IOException("Reply too big")
             return release(body)

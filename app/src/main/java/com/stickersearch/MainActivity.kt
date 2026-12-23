@@ -696,7 +696,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Text(text, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
-            if (!done) FilledTonalButton(onClick = onClick) { Text(action) }
+            // Not the tonal colour: on this card's background it can be nearly the same.
+            if (!done) FilledTonalButton(onClick = onClick, colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surface, contentColor = cs.primary)) { Text(action) }
         }
     }
 
