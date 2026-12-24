@@ -827,6 +827,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.6.2", fontWeight = FontWeight.SemiBold)
+                    Text("• A small version for trying the update from inside the app. Nothing else has changed.")
                     Text("New in 0.6.1", fontWeight = FontWeight.SemiBold)
                     Text("• Updates install from inside the app: Settings, Updates, Download and install. The app downloads and checks the new version, and Android asks you before it installs. The first time, Android also asks you to allow installs from Sticker Search.")
                     Text("• A green dot on the keyboard's gear and on the ⋮ menu shows that a new version is out. Check now looks for one at once.")
