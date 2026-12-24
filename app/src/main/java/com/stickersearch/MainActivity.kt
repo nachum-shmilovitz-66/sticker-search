@@ -76,10 +76,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.stickersearch.ui.FeedbackDialog
-import com.stickersearch.ui.GreenDot
-import com.stickersearch.ui.UpdateDot
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import com.stickersearch.ui.SettingsGear
+import com.stickersearch.ui.UpdateNotice
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -345,13 +343,13 @@ class MainActivity : ComponentActivity() {
                     },
                     actions = {
                         IconButton(onClick = { openPicker(newOnly = true) }) { Icon(Icons.Filled.Refresh, "Sync with WhatsApp") }
+                        SettingsGear(newVersion) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
                         Box {
-                            IconButton(onClick = { menu = true }) { UpdateDot(newVersion) { Icon(Icons.Filled.MoreVert, if (newVersion) "More, new version available" else "More") } }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
                                 DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
-                                DropdownMenuItem(text = { Text("Settings") }, trailingIcon = if (newVersion) ({ GreenDot(Modifier.semantics { contentDescription = "new version available" }) }) else null, onClick = { menu = false; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
                                     // The screen as it is now, before the dialog covers it (the menu is its own window).
@@ -393,7 +391,7 @@ class MainActivity : ComponentActivity() {
                 update?.let { u ->
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         LaunchedEffect(u) { Updates.markSeen(this@MainActivity, u) }
-                        UpdateCard(u, onOpen = ::openUpdates, onLater = { Updates.later(this@MainActivity, u); update = null })
+                        UpdateNotice(u, Updates.installed(this@MainActivity), onUpdate = ::startUpdate, onLater = { Updates.later(this@MainActivity, u); update = null })
                     }
                 }
                 for (p in problems) {
@@ -560,25 +558,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Updates is at the top of Settings. */
-    private fun openUpdates() = startActivity(Intent(this, SettingsActivity::class.java))
-
-    @Composable
-    private fun UpdateCard(v: String, onOpen: () -> Unit, onLater: () -> Unit) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Info, null)
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text("Version $v is available", style = MaterialTheme.typography.titleSmall)
-                    Text("You have ${Updates.installed(this@MainActivity)}. The app can download and install the new one.", style = MaterialTheme.typography.bodySmall)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = onOpen) { Text("Update") }
-                    TextButton(onClick = onLater) { Text("Later") }
-                }
-            }
-        }
-    }
+    /** Opens Settings, where Updates is at the top, and starts the download there. */
+    private fun startUpdate() = startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.UPDATE_NOW, true))
 
     @Composable
     private fun DescribeCard(untagged: Int, ai: String, onDescribe: () -> Unit) {
@@ -834,6 +815,8 @@ class MainActivity : ComponentActivity() {
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
                     Text("New in 0.6.3", fontWeight = FontWeight.SemiBold)
                     Text("• The app looks for a new version every time it starts, not only once a day.")
+                    Text("• Settings has its own button, the gear at the top of the app. A green dot on it, and on the keyboard's gear, shows that a new version is out. Update starts the download at once.")
+                    Text("• The update screens are clearer: what's new, the download in percent and when the app last checked.")
                     Text("New in 0.6.2", fontWeight = FontWeight.SemiBold)
                     Text("• A small version for trying the update from inside the app. Nothing else has changed.")
                     Text("New in 0.6.1", fontWeight = FontWeight.SemiBold)
@@ -842,7 +825,7 @@ class MainActivity : ComponentActivity() {
                     Text("• The buttons in Get started are easier to see in light mode.")
                     Text("New in 0.6.0", fontWeight = FontWeight.SemiBold)
                     Text("• Feedback that can't be sent is saved on the phone and sent by itself when you're online. Send feedback lists what's waiting, with Send now, Send by email instead and Delete. Up to 5 reports wait, for up to 14 days.")
-                    Text("• When a new version is out, a card and a notification tell you and open its page on GitHub. The app checks once a day; turn it off in Settings under Tell me about new versions.")
+                    Text("• When a new version is out, a card and a notification tell you and open its page on GitHub. The app checks once a day; turn it off in Settings.")
                     Text("• The choices in Send feedback no longer break into several lines.")
                     Text("New in 0.5.1", fontWeight = FontWeight.SemiBold)
                     Text("• Send feedback uses the developer's new feedback service, so reports get through again. Reports are kept privately and deleted after 12 months. The largest report is now 12 MB; a bigger one goes through your mail app.")
@@ -858,7 +841,7 @@ class MainActivity : ComponentActivity() {
                     Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)
                     Text("• The Describe card shows only while some stickers have no description. To add another AI's text beside yours, use ⋮ → Describe all.")
                     Text("New in 0.3.5", fontWeight = FontWeight.SemiBold)
-                    Text("• Describe with OpenAI: ⋮ → Settings → Describe with → OpenAI, then paste your own OpenAI API key (platform.openai.com, paid per use).")
+                    Text("• Describe with OpenAI: Settings → Describe with → OpenAI, then paste your own OpenAI API key (platform.openai.com, paid per use).")
                     Text("• Gemini now has a model list with prices too, and each AI has a field for typing a model that isn't listed.")
                     Text("New in 0.3.4", fontWeight = FontWeight.SemiBold)
                     Text("• Describe all keeps going when you leave the app or the screen turns off; a notification shows the progress and has a Stop button.")
@@ -867,7 +850,7 @@ class MainActivity : ComponentActivity() {
                     Text("New in 0.3.3", fontWeight = FontWeight.SemiBold)
                     Text("• Settings: pick the Claude model from a list with prices. Describe all with Claude shows the estimated cost first.")
                     Text("New in 0.3.2", fontWeight = FontWeight.SemiBold)
-                    Text("• Describe with Claude: ⋮ → Settings → Describe with → Claude, then paste your own Claude API key (platform.claude.com, paid per use).")
+                    Text("• Describe with Claude: Settings → Describe with → Claude, then paste your own Claude API key (platform.claude.com, paid per use).")
                     Text("• Each AI's text is kept separately beside yours: Show descriptions lists Gemini's and Claude's, to compare.")
                     Text("• Gemini now uses Flash-Lite by default: its free tier allows about 500 stickers a day.")
                     Text("• Copy all into the app (⋮ menu): your stickers stay even if WhatsApp deletes them.")
@@ -888,7 +871,7 @@ class MainActivity : ComponentActivity() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Text("Version $version", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     remember { Updates.available(this@MainActivity) }?.let { v ->
-                        TextButton(onClick = ::openUpdates) { Text("Version $v is available") }
+                        TextButton(onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }) { Text("Version $v is available") }
                     }
                     Text("by Shmilovitz", style = MaterialTheme.typography.titleMedium)
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -153,6 +153,7 @@ class UpdatesTest {
         Updates.schedule(ctx); Updates.schedule(ctx)
         assertEquals(1, jobs().size)
         prefs.edit().putString("version", "99.1.0").commit()
+        prefs.edit().clear().commit()
         Updates.setEnabled(ctx, false)
         assertTrue(jobs().isEmpty())
         Updates.check(ctx); Updates.check(ctx, start = true)
@@ -160,7 +161,9 @@ class UpdatesTest {
         assertNull(Updates.available(ctx))
         assertNull("Check now still works", Updates.check(ctx, force = true))
         assertEquals("99.1.0", Updates.newer(ctx)!!.version)
-        assertNull("but no dot", Updates.available(ctx))
+        assertEquals("the dot shows what the user found", "99.1.0", Updates.available(ctx))
+        Updates.notifyIfNew(ctx)
+        assertTrue("but no notification", shadowOf(nm).allNotifications.isEmpty())
     }
 
     @Test fun theReleaseHasTheFilesSizeDigestAndShortNotes() {
@@ -169,6 +172,7 @@ class UpdatesTest {
         assertEquals(sha, r.sha256)
         assertEquals("• First thing\n• Second", r.notes)
         assertNull(Updates.release(answer("99.1.0", digest = "md5:1")).sha256)
+        assertEquals("• See the page\n• b\n• c\n• d\n• e", Updates.shortNotes("- See [the page](https://x.example/a)\n- https://x.example\n- `b`\n- c\n- d\n- e\n- f\n| file | size |"))
     }
 
     @Test fun theTimeToTryAgainComesFromGitHub() {
@@ -185,7 +189,7 @@ class UpdatesTest {
     @Test fun theDotStaysAfterAFailedCheckAndARestartAndGoesWithTheUpdate() {
         Updates.check(ctx)
         server.code = 500
-        assertTrue(Updates.check(ctx, force = true)!!.startsWith("Couldn't check"))
+        assertTrue(Updates.check(ctx, force = true)!!.startsWith("Check the connection"))
         assertEquals("99.1.0", Updates.available(ctx))
         // A new process reads the same file; everything the dot needs is in it.
         assertEquals(setOf("tried", "answered", "version", "size", "sha256", "notes"), prefs.all.keys)

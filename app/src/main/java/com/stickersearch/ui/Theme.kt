@@ -47,8 +47,8 @@ private val WaDark = Color(0xFF13181C)        // WhatsApp dark sticker panel
 private val WaDarkRaised = Color(0xFF23292E)  // its search bar and sheets
 private val WaLightRaised = Color(0xFFF0F2F5)
 
-/** The "good news" green of the update dot, readable on this app's light and dark backgrounds. */
-fun successGreen(dark: Boolean): Int = if (dark) 0xFF7CDA9B.toInt() else 0xFF2E7D32.toInt()
+/** The green of the update dot, the same in all of the developer's Android apps. */
+fun successGreen(dark: Boolean): Int = if (dark) 0xFF30D158.toInt() else 0xFF1F9D47.toInt()
 
 /** Material You: follows the wallpaper colours on Android 12+, and light/dark with the system. */
 @Composable

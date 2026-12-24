@@ -12,7 +12,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -39,20 +38,12 @@ import com.stickersearch.StickerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The green "new version" dot, with a thin ring in the bar's colour so it shows on any background. */
+/** The green "new version" dot, 12 dp, with a 2 dp ring in the bar's colour around it. The icon under it must say it in words too. */
 @Composable
 fun GreenDot(modifier: Modifier = Modifier) = Box(
-    modifier.size(13.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp)
+    modifier.size(16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp)
         .clip(CircleShape).background(Color(successGreen(isSystemInDarkTheme()))),
 )
-
-/** [icon] with the green dot at its corner while [show]. The icon's own description must say it in words too. */
-@Composable
-fun UpdateDot(show: Boolean, icon: @Composable () -> Unit) = Box {
-    icon()
-    // Out to the corner: at the icon's own edge it would cover the top dot of the three-dot menu.
-    if (show) GreenDot(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-3).dp))
-}
 
 /** First frame of an image, decoded off the main thread through the shared thumbnail cache. */
 @Composable

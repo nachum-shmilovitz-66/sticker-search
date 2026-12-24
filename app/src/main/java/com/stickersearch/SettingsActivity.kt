@@ -59,11 +59,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.stickersearch.ui.GreenDot
 import com.stickersearch.ui.StickerTheme
+import com.stickersearch.ui.UpdatePanel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,10 +71,15 @@ import java.util.concurrent.Executors
 class SettingsActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var message by mutableStateOf<String?>(null)
+    /** Opened with Update on the first screen: start the download without another tap. */
+    private var updateNow = false
+
+    companion object { const val UPDATE_NOW = "update_now" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        updateNow = savedInstanceState == null && intent.getBooleanExtra(UPDATE_NOW, false)
         setContent { StickerTheme { Screen() } }
     }
 
@@ -329,6 +332,10 @@ class SettingsActivity : ComponentActivity() {
             resumed = true
             newer = Updates.newer(ctx); checked = Updates.lastAnswer(ctx)
             newer?.let { Updates.markSeen(ctx, it.version) }
+            if (updateNow) {   // Update on the first screen: once, and not again for a download that is there already
+                updateNow = false
+                if (state == UpdateDownload.State.Idle || state is UpdateDownload.State.Failed) download()
+            }
             if (waiting) { waiting = false; if (UpdateDownload.canInstall(ctx)) newer?.let { UpdateDownload.start(ctx, it) } }
             onPauseOrDispose { resumed = false }
         }
@@ -340,56 +347,39 @@ class SettingsActivity : ComponentActivity() {
             }
         }
 
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val r = newer
-            if (r != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GreenDot()
-                    Text("Version ${r.version} is available", style = MaterialTheme.typography.titleMedium)
+        fun checkNow() {
+            checking = true; problem = null
+            worker.execute {
+                val why = Updates.check(applicationContext, force = true)
+                runOnUiThread {
+                    checking = false; problem = why; newer = Updates.newer(ctx); checked = Updates.lastAnswer(ctx)
+                    newer?.let { Updates.markSeen(ctx, it.version) }
                 }
-                if (r.notes.isNotEmpty()) Text(r.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                when (state) {
-                    is UpdateDownload.State.Downloading -> {
-                        LinearProgressIndicator(progress = { state.done.toFloat() / state.total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${Feedback.sizeText(state.done)} of ${Feedback.sizeText(state.total)}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { UpdateDownload.cancel() }) { Text("Cancel") }
-                        }
-                    }
-                    is UpdateDownload.State.Ready -> {
-                        Text("Downloaded and checked. Android asks before it installs.", style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { UpdateDownload.install(ctx, state) }) { Text("Install") }
-                    }
-                    is UpdateDownload.State.Failed -> {
-                        Text(state.reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = ::download) { Text("Try again") }
-                        TextButton(onClick = {
-                            try { startActivity(Updates.pageIntent(r.version)) }
-                            catch (_: android.content.ActivityNotFoundException) { message = "No browser was found." }
-                        }) { Text("Open the release page", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    UpdateDownload.State.Idle -> Button(onClick = ::download) { Text("Download and install") }
-                }
-            } else {
-                Text(if (checked == null) "Not checked yet" else "You have the newest version", style = MaterialTheme.typography.titleMedium)
-                Text("Version ${Updates.installed(ctx)}" + (checked?.let { ". Last checked " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(Date(it)) } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (state !is UpdateDownload.State.Downloading) TextButton(enabled = !checking, onClick = {
-                checking = true; problem = null
-                worker.execute {
-                    val why = Updates.check(applicationContext, force = true)
-                    runOnUiThread { checking = false; problem = why; newer = Updates.newer(ctx); checked = Updates.lastAnswer(ctx) }
-                }
-            }) { Text(if (checking) "Checking…" else "Check now") }
         }
         var on by remember { mutableStateOf(Updates.enabled(ctx)) }
-        Toggle("Tell me about new versions", "Checks GitHub when you open the app and once a day. Nothing is downloaded until you ask.", on) {
-            on = it; Updates.setEnabled(ctx, it)
-            if (it && android.os.Build.VERSION.SDK_INT >= 33 && !Updates.mayNotify(ctx))
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        UpdatePanel(
+            UpdateView.of(Updates.installed(ctx), newer, state, checking, problem, checked),
+            onButton = {
+                when (it) {
+                    UpdateView.Button.DOWNLOAD, UpdateView.Button.RETRY_DOWNLOAD -> download()
+                    UpdateView.Button.INSTALL -> (state as? UpdateDownload.State.Ready)?.let { r -> UpdateDownload.install(ctx, r) }
+                    UpdateView.Button.CHECK, UpdateView.Button.RETRY_CHECK -> checkNow()
+                }
+            },
+            onCancel = { UpdateDownload.cancel() },
+            onReleasePage = {
+                try { newer?.let { startActivity(Updates.pageIntent(it.version)) } }
+                catch (_: android.content.ActivityNotFoundException) { message = "No browser was found." }
+            },
+            automatic = on,
+            onAutomatic = {
+                on = it; Updates.setEnabled(ctx, it)
+                if (it && android.os.Build.VERSION.SDK_INT >= 33 && !Updates.mayNotify(ctx))
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            },
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
 
         if (explain) AlertDialog(
             onDismissRequest = { explain = false },

@@ -406,15 +406,14 @@ class StickerKeyboardService : InputMethodService() {
     private fun updateDot() {
         val button = settingsBtn ?: return
         val new = Updates.available(this) != null
-        button.contentDescription = if (new) "Sticker Search settings, new version available" else "Sticker Search settings"
+        button.contentDescription = if (new) "Sticker Search settings, update available" else "Sticker Search settings"
         button.foreground = if (!new) null else android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(com.stickersearch.ui.successGreen(pal.dark))
             setStroke(dp(2), pal.background)
         })).apply {
-            setLayerSize(0, dp(13), dp(13))
+            setLayerSize(0, dp(16), dp(16))   // 12 and the ring; its middle is the gear's corner
             setLayerGravity(0, Gravity.TOP or Gravity.END)
-            setLayerInset(0, 0, dp(5), dp(5), 0)
         }
     }
 

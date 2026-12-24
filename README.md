@@ -37,7 +37,7 @@ keyboard that searches it.
 3. Descriptions: tap a sticker to edit it (**Save & next** jumps to the next one without a
    description), or turn on **Show descriptions** to read and fix them as a list. The
    **Needs description** and **Described** filters show only the stickers without or with one.
-   **Describe** writes them for you with an AI, using your own API key, chosen in **⋮ → Settings →
+   **Describe** writes them for you with an AI, using your own API key, chosen in **Settings →
    Describe with**:
    - **Gemini** (free tier): create a free key at aistudio.google.com. Pick the model from the list
      in Settings, with each one's price and whether a free key can use it. The default,
@@ -63,7 +63,7 @@ keyboard that searches it.
    **Show descriptions** lists "Gemini: …", "Claude: …" and "OpenAI: …" under each description where they
    differ, and the editor has **Use Gemini's** / **Use Claude's** / **Use OpenAI's**. Search finds words in every
    text. Stopping, or hitting a rate limit, is fine: Describe carries on from where it stopped
-   next time. **⋮ → Settings → Export Gemini's / Claude's / OpenAI's descriptions** saves those texts in the
+   next time. **Settings → Export Gemini's / Claude's / OpenAI's descriptions** saves those texts in the
    same JSON format.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
@@ -98,15 +98,16 @@ to 14 days; after 10 failed answers from the service a report stops trying and w
 ### New versions
 
 Every time it starts, and once a day in the background, the app asks GitHub for the latest release. When there's
-a newer one, a green dot appears on the keyboard's gear and on the ⋮ menu, with a card in the app and one notification. **Settings → Updates** shows what's
-new and has **Download and install**: the app downloads the APK itself, checks it, and Android asks before it
-installs. The first time, Android also asks you to allow installs from Sticker Search. **Check now** checks at once;
-turning off **Tell me about new versions** stops these checks, the dot and the notification.
+a newer one, a green dot appears on the gear at the top of the app and on the keyboard's gear, with a card in the
+app and one notification. **Update** on the card opens **Settings → Updates** and starts the download: the app
+downloads the APK itself, checks it, and Android asks before it installs. The first time, Android also asks you to
+allow installs from Sticker Search. **Check now** checks at once; turning off **Look for updates when the app
+opens** stops the checks at start and in the background, and the notification.
 
 Before Android is asked, the file must have the size and SHA-256 digest GitHub published, this app's package name,
 the installed app's signing certificate and a higher version code; otherwise it's deleted.
 
-### Settings (⋮ → Settings)
+### Settings (the gear at the top)
 
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
 - **Describe with AI**: Gemini, Claude or OpenAI, with your API key and model for each.
@@ -115,7 +116,7 @@ the installed app's signing certificate and a higher version code; otherwise it'
   export Gemini's, Claude's or OpenAI's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added
   again start without any).
-- **Updates**: the new version and its download, Check now, and tell me about new versions (on or off).
+- **Updates**: the new version and its download, Check now, and looking for updates when the app opens (on or off).
 
 ## Privacy and security
 

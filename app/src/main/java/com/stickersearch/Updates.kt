@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Knows whether GitHub has a newer release and tells the user: a green dot on the way to Settings, a card in the
  * app and one notification per version. [UpdateDownload] downloads it when the user asks. Off in Settings means
- * no request by itself, no scheduled job and no dot; Check now still works.
+ * no request by itself, no scheduled job and no notification; Check now still works.
  */
 object Updates {
     const val WORK = "update-check"
@@ -78,9 +78,12 @@ object Updates {
         return Release(v, apk.optLong("size"), sha, shortNotes(j.optString("body")))
     }
 
-    /** The release text's list items as plain lines, at most five. */
-    fun shortNotes(body: String): String = body.lines().map { it.trim() }.filter { it.startsWith("- ") }.take(5)
-        .joinToString("\n") { "• " + Feedback.oneLine(it.drop(2).replace("**", ""), 300) }
+    private val LINK = Regex("\\[([^\\]]*)]\\([^)]*\\)")
+
+    /** The release text's list items as plain lines, at most five, without links. */
+    fun shortNotes(body: String): String = body.lines().map { it.trim() }.filter { it.startsWith("- ") }
+        .map { it.drop(2).replace(LINK, "$1").replace("**", "").replace("`", "") }.filter { "://" !in it && it.isNotBlank() }.take(5)
+        .joinToString("\n") { "• " + Feedback.oneLine(it, 300) }
 
     /** Built from the checked number, so an answer can never choose which page opens. */
     fun pageUrl(version: String): String =
@@ -98,8 +101,8 @@ object Updates {
         return Release(v, p.getLong("size", 0), p.getString("sha256", null), p.getString("notes", "").orEmpty())
     }
 
-    /** What the dot, the card and the notification tell about: [newer], unless turned off in Settings. */
-    fun available(ctx: Context): String? = if (enabled(ctx)) newer(ctx)?.version else null
+    /** What the dot, the card and the notification tell about. Only installing it takes the dot away. */
+    fun available(ctx: Context): String? = newer(ctx)?.version
 
     /** When GitHub last answered, or null. */
     fun lastAnswer(ctx: Context): Long? = prefs(ctx).getLong("answered", 0).takeIf { it > 0 }
@@ -134,7 +137,7 @@ object Updates {
                 prefs(ctx).edit { putLong("wait", e.until ?: (System.currentTimeMillis() + HOUR_MS)) }
                 return busyText(e.until)
             }
-            catch (_: Exception) { return "Couldn't check. Are you online?" }
+            catch (_: Exception) { return "Check the connection and try again." }
         prefs(ctx).edit {
             remove("latest")   // 0.6.0 kept only the version number
             remove("wait")
@@ -156,7 +159,7 @@ object Updates {
 
     /** The time is rounded up to a whole minute, so trying at the shown time works. */
     fun busyText(at: Long?, zone: ZoneId = ZoneId.systemDefault()): String =
-        "Couldn't check: this network has used up GitHub's limit for now. Try again " +
+        "This network has used up GitHub's limit for now. Try again " +
             (at?.let { "at " + DateTimeFormatter.ofPattern("HH:mm", Locale.US).format(Instant.ofEpochMilli(it + 59_999).atZone(zone)) } ?: "later") + "."
 
     private fun fetch(): Release {
@@ -190,7 +193,7 @@ object Updates {
     /** One notification per version; tapping it opens Settings at Updates. */
     fun notifyIfNew(ctx: Context) {
         val v = available(ctx) ?: return
-        if (v == prefs(ctx).getString("seen", null) || !mayNotify(ctx)) return
+        if (!enabled(ctx) || v == prefs(ctx).getString("seen", null) || !mayNotify(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "New versions", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivities(ctx, 2, screens(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
