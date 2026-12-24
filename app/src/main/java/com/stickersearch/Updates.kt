@@ -111,32 +111,41 @@ object Updates {
     /** The user saw this version in the app or in a notification: don't notify about it (again). */
     fun markSeen(ctx: Context, version: String) = prefs(ctx).edit { putString("seen", version) }
 
-    /** Once a day after an answer, once an hour after a failure. A clock set back doesn't block it. */
-    fun due(ctx: Context, now: Long = System.currentTimeMillis()): Boolean {
+    /**
+     * Whether to ask by itself: at every [start] of the app, otherwise when the last try is an hour old (coming back
+     * to the app, the daily job). Never before the time GitHub gave when its limit was used up. A clock set back
+     * doesn't block it.
+     */
+    fun due(ctx: Context, start: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         if (!enabled(ctx)) return false
-        fun passed(key: String, wait: Long) = (now - prefs(ctx).getLong(key, 0)).let { it < 0 || it >= wait }
-        return passed("answered", DAY_MS) && passed("tried", HOUR_MS)
+        if (prefs(ctx).getLong("wait", 0) - now in 1..DAY_MS) return false
+        return start || (now - prefs(ctx).getLong("tried", 0)).let { it < 0 || it >= HOUR_MS }
     }
 
     /**
      * Asks GitHub for the latest release, if [due] or when the user tapped Check now ([force]). Returns why it
      * couldn't check, or null. Blocking; never throws.
      */
-    @Synchronized fun check(ctx: Context, force: Boolean = false): String? {
-        if (!force && !due(ctx)) return null
+    @Synchronized fun check(ctx: Context, force: Boolean = false, start: Boolean = false): String? {
+        if (!force && !due(ctx, start)) return null
         prefs(ctx).edit { putLong("tried", System.currentTimeMillis()) }
         val r = try { fetch() }
-            catch (e: Busy) { return e.message }
+            catch (e: Busy) {
+                prefs(ctx).edit { putLong("wait", e.until ?: (System.currentTimeMillis() + HOUR_MS)) }
+                return busyText(e.until)
+            }
             catch (_: Exception) { return "Couldn't check. Are you online?" }
         prefs(ctx).edit {
             remove("latest")   // 0.6.0 kept only the version number
+            remove("wait")
             putLong("answered", System.currentTimeMillis())
             putString("version", r.version); putLong("size", r.size); putString("sha256", r.sha256); putString("notes", r.notes)
         }
         return null
     }
 
-    private class Busy(message: String) : IOException(message)
+    /** GitHub's limit for this network is used up, [until] the time it gave, if any. */
+    private class Busy(val until: Long?) : IOException()
 
     /** When GitHub says to ask again: Retry-After (seconds from now), else the limit's reset (seconds since 1970). */
     fun retryAt(retryAfter: String?, reset: String?, now: Long): Long? {
@@ -161,7 +170,7 @@ object Updates {
             val code = conn.responseCode
             val wait = conn.getHeaderField("Retry-After")
             if (code == 429 || code == 403 && (wait != null || conn.getHeaderField("X-RateLimit-Remaining") == "0"))
-                throw Busy(busyText(retryAt(wait, conn.getHeaderField("X-RateLimit-Reset"), System.currentTimeMillis())))
+                throw Busy(retryAt(wait, conn.getHeaderField("X-RateLimit-Reset"), System.currentTimeMillis()))
             if (code != 200) throw IOException("GitHub answered $code")
             val body = Describer.readCapped(conn.inputStream) ?: throw IOException("Reply too big")
             return release(body)

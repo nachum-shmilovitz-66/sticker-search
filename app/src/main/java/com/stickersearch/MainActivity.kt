@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
     private var update by mutableStateOf<String?>(null)
     /** Shows the green dot; unlike the card, Later doesn't hide it. */
     private var newVersion by mutableStateOf(false)
+    /** Opened anew, not turned or restored: the next look for a new version doesn't wait. */
+    private var freshStart = false
     private fun refreshUpdate() { update = Updates.forCard(this); newVersion = Updates.available(this) != null }
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        freshStart = savedInstanceState == null
         Thread {
             Feedback.cleanup(this)   // report zips a mail app had its chance to read
             Outbox.settle(applicationContext)
@@ -168,8 +171,10 @@ class MainActivity : ComponentActivity() {
         version++
         countNew()
         refreshUpdate()
+        val start = freshStart
+        freshStart = false
         Thread {
-            Updates.check(applicationContext)
+            Updates.check(applicationContext, start = start)
             runOnUiThread { refreshUpdate() }
         }.start()
         // Once, and not on a first start: so a new version can be told when only the keyboard is used.
@@ -827,6 +832,8 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
+                    Text("New in 0.6.3", fontWeight = FontWeight.SemiBold)
+                    Text("• The app looks for a new version every time it starts, not only once a day.")
                     Text("New in 0.6.2", fontWeight = FontWeight.SemiBold)
                     Text("• A small version for trying the update from inside the app. Nothing else has changed.")
                     Text("New in 0.6.1", fontWeight = FontWeight.SemiBold)
@@ -890,7 +897,7 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        "Your stickers and descriptions stay on this phone. The internet is used only to describe stickers with your own AI key, to send feedback you write, and to check GitHub for a new version once a day (you can turn that off in Settings).",
+                        "Your stickers and descriptions stay on this phone. The internet is used only to describe stickers with your own AI key, to send feedback you write, and to check GitHub for a new version when you open the app and once a day (you can turn that off in Settings).",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

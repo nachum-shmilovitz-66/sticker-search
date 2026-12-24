@@ -385,7 +385,7 @@ class SettingsActivity : ComponentActivity() {
             }) { Text(if (checking) "Checking…" else "Check now") }
         }
         var on by remember { mutableStateOf(Updates.enabled(ctx)) }
-        Toggle("Tell me about new versions", "Checks GitHub once a day. Nothing is downloaded until you ask.", on) {
+        Toggle("Tell me about new versions", "Checks GitHub when you open the app and once a day. Nothing is downloaded until you ask.", on) {
             on = it; Updates.setEnabled(ctx, it)
             if (it && android.os.Build.VERSION.SDK_INT >= 33 && !Updates.mayNotify(ctx))
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Describe with an AI (the user's own key), Send feedback (now, or later when offline), and the daily new-version check. -->
+    <!-- Describe with an AI (the user's own key), Send feedback (now, or later when offline), and the new-version check. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Describe all keeps running in the background with a progress notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

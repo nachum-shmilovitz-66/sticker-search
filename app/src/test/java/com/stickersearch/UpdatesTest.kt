@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
@@ -59,18 +60,54 @@ class UpdatesTest {
         assertEquals("https://github.com/nachum-shmilovitz-66/sticker-search/releases", Updates.pageUrl("../../evil"))
     }
 
-    @Test fun asksOnceADayAndAfterAFailureOnceAnHour() {
-        Updates.check(ctx); Updates.check(ctx)
+    @Test fun asksAtEveryStartAndOtherwiseOnceAnHour() {
+        Updates.check(ctx, start = true); Updates.check(ctx)
+        assertEquals("coming back right away doesn't ask again", 1, server.bodies.size)
+        server.reply = answer("99.2.0")
+        Updates.check(ctx, start = true)
+        assertEquals(2, server.bodies.size)
+        assertEquals("99.2.0", Updates.available(ctx))
+        for (code in listOf(200, 500)) {   // the same after an answer and after a failure
+            server.code = code
+            Updates.check(ctx, start = true)
+            val now = System.currentTimeMillis()
+            assertFalse(Updates.due(ctx, now = now + 30 * 60_000L))
+            assertTrue(Updates.due(ctx, now = now + 61 * 60_000L))
+            assertTrue("a clock set back", Updates.due(ctx, now = now - 3600_000L))
+        }
+    }
+
+    /** Through the activity itself: opening asks, turning the phone or coming back doesn't. */
+    @Test fun openingTheAppAsksAndTurningItDoesNot() {
+        fun asked(n: Int) {
+            val end = System.currentTimeMillis() + 5_000
+            while (server.bodies.size < n && System.currentTimeMillis() < end) Thread.sleep(20)
+            Thread.sleep(200)
+            assertEquals(n, server.bodies.size)
+        }
+        val first = Robolectric.buildActivity(MainActivity::class.java).setup(); asked(1)
+        first.pause().resume(); asked(1)
+        first.recreate(); asked(1)
+        first.pause().stop().destroy()
+        Robolectric.buildActivity(MainActivity::class.java).setup(); asked(2)
+    }
+
+    @Test fun aStartWaitsUntilTheTimeGitHubGave() {
+        val reset = System.currentTimeMillis() / 1000 + 600
+        server.code = 403; server.headers = "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: $reset\r\n"
+        Updates.check(ctx, start = true); Updates.check(ctx, start = true)
         assertEquals(1, server.bodies.size)
+        assertFalse(Updates.due(ctx, start = true, now = reset * 1000 - 1))
+        assertTrue(Updates.due(ctx, start = true, now = reset * 1000))
+        assertTrue("a clock set far back", Updates.due(ctx, start = true, now = reset * 1000 - 3 * 24 * 3600_000L))
+        server.code = 429; server.headers = ""   // no time given: an hour
+        Updates.check(ctx, force = true)
         val now = System.currentTimeMillis()
-        assertFalse(Updates.due(ctx, now + 23 * 3600_000L))
-        assertTrue(Updates.due(ctx, now + 25 * 3600_000L))
-        prefs.edit().clear().commit()
-        server.code = 403
-        Updates.check(ctx)
-        assertNull(Updates.available(ctx))
-        assertFalse(Updates.due(ctx, now + 30 * 60_000L))
-        assertTrue(Updates.due(ctx, now + 2 * 3600_000L))
+        assertFalse(Updates.due(ctx, start = true, now = now + 50 * 60_000L))
+        assertTrue(Updates.due(ctx, start = true, now = now + 61 * 60_000L))
+        server.code = 200
+        assertNull(Updates.check(ctx, force = true))
+        assertTrue("an answer ends the wait", Updates.due(ctx, start = true))
     }
 
     @Test fun badAnswersAreIgnored() {
@@ -118,7 +155,7 @@ class UpdatesTest {
         prefs.edit().putString("version", "99.1.0").commit()
         Updates.setEnabled(ctx, false)
         assertTrue(jobs().isEmpty())
-        Updates.check(ctx)
+        Updates.check(ctx); Updates.check(ctx, start = true)
         assertTrue(server.bodies.isEmpty())
         assertNull(Updates.available(ctx))
         assertNull("Check now still works", Updates.check(ctx, force = true))
