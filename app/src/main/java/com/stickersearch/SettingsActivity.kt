@@ -1,5 +1,6 @@
 package com.stickersearch
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -75,6 +76,11 @@ class SettingsActivity : ComponentActivity() {
     private var updateNow = false
 
     companion object { const val UPDATE_NOW = "update_now" }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        AppTheme.of(base).applyTo(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -158,6 +164,14 @@ class SettingsActivity : ComponentActivity() {
             Column(Modifier.padding(inner).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp)) {
                 Section("Updates")
                 UpdateSection()
+
+                Divider()
+                Section("Look")
+                Choice("Theme", AppTheme.entries.map { it.label }, AppTheme.of(this@SettingsActivity).ordinal) {
+                    val t = AppTheme.entries[it]
+                    if (t != AppTheme.of(this@SettingsActivity)) { AppTheme.set(this@SettingsActivity, t); recreate() }
+                }
+                Hint("The keyboard always follows the phone.")
 
                 Divider()
                 Section("Keyboard")

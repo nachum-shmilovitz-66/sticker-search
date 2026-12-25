@@ -1,5 +1,6 @@
 package com.stickersearch
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -77,6 +78,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.stickersearch.ui.FeedbackDialog
 import com.stickersearch.ui.SettingsGear
+import com.stickersearch.ui.ChangedNotice
 import com.stickersearch.ui.UpdateNotice
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -121,6 +123,10 @@ class MainActivity : ComponentActivity() {
     private var newVersion by mutableStateOf(false)
     /** Opened anew, not turned or restored: the next look for a new version doesn't wait. */
     private var freshStart = false
+    /** What changed since the version that ran before, shown once after an update. */
+    private var changed by mutableStateOf<WhatChanged.News?>(null)
+    /** The look this screen was made with; Settings may have changed it since. */
+    private lateinit var look: AppTheme
     private fun refreshUpdate() { update = Updates.forCard(this); newVersion = Updates.available(this) != null }
 
     /** An Android setting the app needs that isn't on, and where to fix it. */
@@ -129,10 +135,19 @@ class MainActivity : ComponentActivity() {
 
     private enum class Filter { ALL, UNTAGGED, DESCRIBED, MOST_USED }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        AppTheme.of(base).applyTo(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         freshStart = savedInstanceState == null
+        // Before the look for updates below saves anything. Turning the phone keeps the card until OK.
+        changed = if (savedInstanceState == null) WhatChanged.atStart(this)
+            else WhatChanged.again(savedInstanceState.getString(SINCE), savedInstanceState.getStringArrayList(CHANGED).orEmpty())
+        look = AppTheme.of(this)
         Thread {
             Feedback.cleanup(this)   // report zips a mail app had its chance to read
             Outbox.settle(applicationContext)
@@ -142,6 +157,12 @@ class MainActivity : ComponentActivity() {
         }.start()
         handleShare(intent)
         setContent { StickerTheme { LibraryScreen() } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SINCE, changed?.since)
+        outState.putStringArrayList(CHANGED, ArrayList(changed?.versions.orEmpty().map { it.number }))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (look != AppTheme.of(this)) { recreate(); return }
         StickerStore.applyReadyDescriptions(this)
         refreshKeyboardState()
         version++
@@ -349,7 +371,6 @@ class MainActivity : ComponentActivity() {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
-                                DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
                                     // The screen as it is now, before the dialog covers it (the menu is its own window).
@@ -364,6 +385,7 @@ class MainActivity : ComponentActivity() {
                                         }, android.os.Handler(mainLooper))
                                     }.onFailure { feedbackShot = null; showFeedback = true }
                                 })
+                                DropdownMenuItem(text = { Text("How to use") }, onClick = { menu = false; showHelp = true })
                                 DropdownMenuItem(text = { Text("About") }, onClick = { menu = false; showAbout = true })
                             }
                         }
@@ -392,6 +414,13 @@ class MainActivity : ComponentActivity() {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         LaunchedEffect(u) { Updates.markSeen(this@MainActivity, u) }
                         UpdateNotice(u, Updates.installed(this@MainActivity), onUpdate = ::startUpdate, onLater = { Updates.later(this@MainActivity, u); update = null })
+                    }
+                }
+                // Not while something else asks or works; then it waits for its turn or the next start.
+                changed?.takeIf { work == null && pendingShare == null }?.let { news ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LaunchedEffect(Unit) { WhatChanged.shown(this@MainActivity) }
+                        ChangedNotice(news) { changed = null }
                     }
                 }
                 for (p in problems) {
@@ -813,47 +842,6 @@ class MainActivity : ComponentActivity() {
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
-                    Text("New in 0.6.3", fontWeight = FontWeight.SemiBold)
-                    Text("• The app looks for a new version every time it starts, not only once a day.")
-                    Text("• Settings has its own button, the gear at the top of the app. A green dot on it, and on the keyboard's gear, shows that a new version is out. Update starts the download at once.")
-                    Text("• The update screens are clearer: what's new, the download in percent and when the app last checked.")
-                    Text("New in 0.6.2", fontWeight = FontWeight.SemiBold)
-                    Text("• A small version for trying the update from inside the app. Nothing else has changed.")
-                    Text("New in 0.6.1", fontWeight = FontWeight.SemiBold)
-                    Text("• Updates install from inside the app: Settings, Updates, Download and install. The app downloads and checks the new version, and Android asks you before it installs. The first time, Android also asks you to allow installs from Sticker Search.")
-                    Text("• A green dot on the keyboard's gear and on the ⋮ menu shows that a new version is out. Check now looks for one at once.")
-                    Text("• The buttons in Get started are easier to see in light mode.")
-                    Text("New in 0.6.0", fontWeight = FontWeight.SemiBold)
-                    Text("• Feedback that can't be sent is saved on the phone and sent by itself when you're online. Send feedback lists what's waiting, with Send now, Send by email instead and Delete. Up to 5 reports wait, for up to 14 days.")
-                    Text("• When a new version is out, a card and a notification tell you and open its page on GitHub. The app checks once a day; turn it off in Settings.")
-                    Text("• The choices in Send feedback no longer break into several lines.")
-                    Text("New in 0.5.1", fontWeight = FontWeight.SemiBold)
-                    Text("• Send feedback uses the developer's new feedback service, so reports get through again. Reports are kept privately and deleted after 12 months. The largest report is now 12 MB; a bigger one goes through your mail app.")
-                    Text("• Send feedback has an optional \"How bad is it?\" choice: Can't work, Annoying or Just an idea. Tap it again to clear it.")
-                    Text("New in 0.5.0", fontWeight = FontWeight.SemiBold)
-                    Text("• Send feedback has an optional \"Your name or email\" box, so the developer knows who sent it and can reply. It's remembered for next time; clear it to forget it. Reports also include the phone's name.")
-                    Text("New in 0.4.1", fontWeight = FontWeight.SemiBold)
-                    Text("• Security fixes: a shown API key can't be captured in screenshots or Recents, sent feedback files are deleted, and the keyboard clears its last search before leaving an app other than WhatsApp.")
-                    Text("New in 0.4.0", fontWeight = FontWeight.SemiBold)
-                    Text("• Send feedback: ⋮ → Send feedback goes straight to the developer, with a progress display while it sends. If it can't get through, your mail app sends it instead.")
-                    Text("New in 0.3.7", fontWeight = FontWeight.SemiBold)
-                    Text("• Security fixes: safer restore of backup files, stricter checks on images shared to the app, updated libraries.")
-                    Text("New in 0.3.6", fontWeight = FontWeight.SemiBold)
-                    Text("• The Describe card shows only while some stickers have no description. To add another AI's text beside yours, use ⋮ → Describe all.")
-                    Text("New in 0.3.5", fontWeight = FontWeight.SemiBold)
-                    Text("• Describe with OpenAI: Settings → Describe with → OpenAI, then paste your own OpenAI API key (platform.openai.com, paid per use).")
-                    Text("• Gemini now has a model list with prices too, and each AI has a field for typing a model that isn't listed.")
-                    Text("New in 0.3.4", fontWeight = FontWeight.SemiBold)
-                    Text("• Describe all keeps going when you leave the app or the screen turns off; a notification shows the progress and has a Stop button.")
-                    Text("• New filter: Described shows the stickers that have a description.")
-                    Text("• Describe all with Claude works on several stickers at once (8 by default; 4 or 16 in Settings). A sticker Claude can't describe is skipped instead of stopping everything.")
-                    Text("New in 0.3.3", fontWeight = FontWeight.SemiBold)
-                    Text("• Settings: pick the Claude model from a list with prices. Describe all with Claude shows the estimated cost first.")
-                    Text("New in 0.3.2", fontWeight = FontWeight.SemiBold)
-                    Text("• Describe with Claude: Settings → Describe with → Claude, then paste your own Claude API key (platform.claude.com, paid per use).")
-                    Text("• Each AI's text is kept separately beside yours: Show descriptions lists Gemini's and Claude's, to compare.")
-                    Text("• Gemini now uses Flash-Lite by default: its free tier allows about 500 stickers a day.")
-                    Text("• Copy all into the app (⋮ menu): your stickers stay even if WhatsApp deletes them.")
                 }
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
@@ -945,6 +933,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+        private const val CHANGED = "changed"
+        private const val SINCE = "since"
         const val REPO_URL = "https://github.com/nachum-shmilovitz-66/sticker-search"
     }
 }

@@ -107,8 +107,11 @@ opens** stops the checks at start and in the background, and the notification.
 Before Android is asked, the file must have the size and SHA-256 digest GitHub published, this app's package name,
 the installed app's signing certificate and a higher version code; otherwise it's deleted.
 
+At the first start after an update, a card shows once what changed since the version you had.
+
 ### Settings (the gear at the top)
 
+- **Look**: theme System, Light or Dark for the app; the keyboard always follows the phone.
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
 - **Describe with AI**: Gemini, Claude or OpenAI, with your API key and model for each.
 - **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
@@ -190,6 +193,8 @@ that APK attached.
 | `ClaudeDescriber.kt` | Claude client (official Anthropic Java SDK) for writing descriptions |
 | `Feedback.kt`, `ui/FeedbackDialog.kt` | Send feedback: the report zip, the feedback service call, the mail fallback, and the dialog with its progress display |
 | `Outbox.kt` | Feedback reports waiting to be sent, and the background job that sends them |
+| `WhatChanged.kt` | What changed in each version, shown once after an update; every release adds its lines |
+| `AppTheme.kt` | The Theme setting: System, Light or Dark |
 | `Updates.kt` | The new-version check: when to ask GitHub, what's known, the notification |
 | `UpdateDownload.kt`, `ApkCheck.kt` | Downloads an update, checks it, and hands it to Android's installer |
 | `OpenAiDescriber.kt` | OpenAI client (Chat Completions over HTTPS) for writing descriptions |

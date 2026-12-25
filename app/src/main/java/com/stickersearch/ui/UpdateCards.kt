@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stickersearch.R
 import com.stickersearch.UpdateView
+import com.stickersearch.WhatChanged
 
 // The update screens all of the developer's Android apps share: same shapes, places and words, own accent colour.
 
@@ -81,6 +84,22 @@ fun UpdateNotice(version: String, installed: String, onUpdate: () -> Unit, onLat
         Button(onUpdate, ButtonSize, shape = ButtonShape) { Text("Update") }
         TextButton(onLater, ButtonSize, shape = ButtonShape) { Text("Later") }
     }
+}
+
+/** What changed since the version that ran before: once, after an update. A long list scrolls above OK. */
+@Composable
+fun ChangedNotice(news: WhatChanged.News, onOk: () -> Unit) = Panel {
+    Heading(news.since?.let { "What changed since $it" } ?: "What changed in ${news.versions.first().number}", null, arrow = false)
+    Column(
+        Modifier.padding(top = 12.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (v in news.versions) {
+            if (news.since != null) Text(v.number, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            for (l in v.lines) Text("• $l", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    Button(onOk, Modifier.padding(top = 12.dp).then(ButtonSize), shape = ButtonShape) { Text("OK") }
 }
 
 /** The Updates card in Settings, with the switch for looking by itself at the bottom. */

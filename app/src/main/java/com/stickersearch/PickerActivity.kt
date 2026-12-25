@@ -1,5 +1,6 @@
 package com.stickersearch
 
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -70,6 +71,11 @@ import java.util.Date
  */
 class PickerActivity : ComponentActivity() {
     private enum class Filter { NEW, USED_AGAIN, ALL }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        AppTheme.of(base).applyTo(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
