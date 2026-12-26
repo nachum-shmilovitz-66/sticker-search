@@ -98,6 +98,14 @@ object Describer {
     fun model(ctx: Context): String = prefs(ctx).getString(KEY_MODEL, null)?.ifBlank { null } ?: DEFAULT_MODEL
     fun setModel(ctx: Context, model: String) = prefs(ctx).edit().putString(KEY_MODEL, model.trim()).apply()
 
+    /**
+     * The stickers to describe with [p]: those without a description or, with [all], every one [p] hasn't
+     * written a text for, those without a description first.
+     */
+    fun todo(stickers: List<Sticker>, p: Provider, all: Boolean): List<Sticker> =
+        if (all) stickers.filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
+        else stickers.filter { it.description.isBlank() }
+
     fun provider(ctx: Context): Provider =
         runCatching { Provider.valueOf(prefs(ctx).getString(KEY_PROVIDER, null) ?: "") }.getOrDefault(Provider.GEMINI)
     fun setProvider(ctx: Context, p: Provider) = prefs(ctx).edit().putString(KEY_PROVIDER, p.name).apply()

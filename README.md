@@ -45,7 +45,7 @@ keyboard that searches it.
    - **Claude**: a key from platform.claude.com, paid per use from your Console credits (a claude.ai
      subscription doesn't include API use). Pick the model from the list in Settings, which shows
      each one's price and an estimate per 1,000 stickers and for your library (roughly: Haiku 5.5
-     $0.16, Sonnet 5.5 $3.20, Opus 5.5 $6.40, Fable 5.2 $12.80 per 1,000). Describe all with Claude
+     $0.16, Sonnet 5.5 $3.20, Opus 5.5 $6.40, Fable 5.2 $12.80 per 1,000). Describing with Claude
      shows the estimated cost and asks first, then works on several stickers at once: 8 by default,
      4 or 16 in Settings (Gemini: one at a time, to stay within its free limit).
    - **OpenAI**: a key from platform.openai.com, paid per use from your API credits (a ChatGPT
@@ -58,11 +58,12 @@ keyboard that searches it.
 
    Only the sticker images are sent, to Google, Anthropic or OpenAI, and only when you tap Describe or
    Suggest. The **Describe** card on the main screen shows only while some stickers have no
-   description. **Describe all** (⋮ menu) also describes stickers that already have a description:
+   description, and describes only those. **Describe all** (⋮ menu) also describes stickers that already have a
+   description from elsewhere; it shows how many and asks first:
    each AI's text is kept in its own field *beside* yours, never replacing it, so you can compare.
    **Show descriptions** lists "Gemini: …", "Claude: …" and "OpenAI: …" under each description where they
    differ, and the editor has **Use Gemini's** / **Use Claude's** / **Use OpenAI's**. Search finds words in every
-   text. Stopping, or hitting a rate limit, is fine: Describe carries on from where it stopped
+   text. Stopping, or hitting a rate limit, is fine: starting again carries on from where it stopped
    next time. **Settings → Export Gemini's / Claude's / OpenAI's descriptions** saves those texts in the
    same JSON format.
    **Names**: hold a sticker, tap the others (or search and tap **Select all**), then **Add name** to give them all
@@ -118,7 +119,7 @@ At the first start after an update, a card shows once what changed since the ver
 - **Look**: theme System, Light or Dark for the app; the keyboard always follows the phone.
 - **Keyboard**: start language, key height, sticker size, number row, vibration, sound.
 - **Describe with AI**: Gemini, Claude or OpenAI, with your API key and model for each.
-- **Library**: back up and restore (one .zip; moving to a new phone), export stickers that
+- **Library**: back up and restore (one .zip; moving to a new phone; the file picker opens in Download), export stickers that
   still need a description (to describe on a computer), export and import descriptions,
   export Gemini's, Claude's or OpenAI's descriptions, and **Remove all stickers** to start over (WhatsApp's files
   are never touched; optionally also forgets the computer's descriptions so stickers added

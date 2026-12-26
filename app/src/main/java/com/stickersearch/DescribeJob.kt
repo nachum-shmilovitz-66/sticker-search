@@ -90,8 +90,8 @@ object DescribeJob {
                             // 429: rate limit. Wait and try again a few times.
                             if (e.code == 429 && attempt++ < 3) { nap(30_000L * attempt); continue }
                             error.compareAndSet(null, when {
-                                e.code == 429 && p == Describer.Provider.GEMINI -> "Gemini's free limit reached after ${done.get()}. Tap Describe later: it carries on from there."
-                                e.code == 429 -> "Claude's rate limit reached after ${done.get()}. Tap Describe in a minute: it carries on from there."
+                                e.code == 429 && p == Describer.Provider.GEMINI -> "Gemini's free limit reached after ${done.get()}. Start it again later: it carries on from there."
+                                e.code == 429 -> "${p.label}'s rate limit reached after ${done.get()}. Start it again in a minute: it carries on from there."
                                 e.code == 401 || e.code == 403 -> "${p.label} rejected the API key. Check it in Settings."
                                 else -> "${p.label}: ${e.message} (${e.code})"
                             })
@@ -108,7 +108,7 @@ object DescribeJob {
         pool.awaitTermination(1, TimeUnit.DAYS)
         val skip = if (skipped.get() > 0) " · ${skipped.get()} skipped" else ""
         return error.get()
-            ?: if (stop.get()) "Stopped: ${p.label} described ${done.get()} stickers$skip. Describe carries on from there."
+            ?: if (stop.get()) "Stopped: ${p.label} described ${done.get()} stickers$skip. Starting it again carries on from there."
             else "${p.label} described ${done.get()} stickers$skip"
     }
 

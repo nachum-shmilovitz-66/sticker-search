@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -112,7 +113,7 @@ class SettingsActivity : ComponentActivity() {
             uri ?: return@rememberLauncherForActivityResult
             run { contentResolver.openOutputStream(uri)!!.use { "Backed up ${Backup.write(this, it)} stickers" } }
         }
-        val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val restore = rememberLauncherForActivityResult(OpenFromDownload()) { uri ->
             uri ?: return@rememberLauncherForActivityResult
             run {
                 val r = contentResolver.openInputStream(uri)!!.use { Backup.restore(this, it) }
@@ -142,7 +143,7 @@ class SettingsActivity : ComponentActivity() {
             uri ?: return@rememberLauncherForActivityResult
             run { contentResolver.openOutputStream(uri)!!.use { "Exported ${Backup.writeDescriptions(this, it, Describer.Provider.OPENAI)} OpenAI descriptions" } }
         }
-        val importDesc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val importDesc = rememberLauncherForActivityResult(OpenFromDownload()) { uri ->
             uri ?: return@rememberLauncherForActivityResult
             worker.execute {
                 val map = runCatching { contentResolver.openInputStream(uri)!!.use { Backup.readDescriptions(it) } }
@@ -249,7 +250,7 @@ class SettingsActivity : ComponentActivity() {
                 Divider()
                 Section("Library")
                 Action("Back up", "Save your stickers and descriptions to one file") { backup.launch("sticker-search-$stamp.zip") }
-                Action("Restore from backup", "Adds stickers from a backup; keeps what's already here") { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+                Action("Restore from backup", "Adds stickers from a backup, usually in Download; keeps what's already here") { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
                 Action("Export stickers without a description", "Their images and an empty descriptions.json, to describe on a computer") { exportTodo.launch("stickers-to-describe-$stamp.zip") }
                 Action("Export descriptions", "All descriptions as a JSON file") { exportDesc.launch("descriptions-$stamp.json") }
                 Action("Export Gemini's descriptions", "The texts Gemini wrote on this phone, same format, to compare") { exportGemini.launch("descriptions-gemini-$stamp.json") }
@@ -522,4 +523,16 @@ class SettingsActivity : ComponentActivity() {
             modifier = Modifier.clickable(onClick = onClick),
         )
     }
+}
+
+/**
+ * Android's file picker, opened in Download. Otherwise it opens in the last folder this app used, which is
+ * WhatsApp's sticker folder: it has no backups in it, so it looks empty.
+ */
+internal class OpenFromDownload : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(
+            DocumentsContract.EXTRA_INITIAL_URI,
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"),
+        )
 }

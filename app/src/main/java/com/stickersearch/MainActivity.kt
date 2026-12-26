@@ -122,8 +122,9 @@ class MainActivity : ComponentActivity() {
     /** A long job running in the background (describing or copying), shown as a progress card. */
     private var work by mutableStateOf<Work?>(null)
     private val stopWork = java.util.concurrent.atomic.AtomicBoolean(false)
-    /** Stickers waiting for the user to confirm a paid Describe all (Claude or OpenAI); 0 when not asking. */
+    /** How many stickers the question before describing is about (0: no question), and whether it is about all of them. */
     private var askDescribe by mutableStateOf(0)
+    private var askAll = false
     /** A newer version to show a card for, or null. */
     private var update by mutableStateOf<String?>(null)
     /** Shows the green dot; unlike the card, Later doesn't hide it. */
@@ -231,13 +232,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks the chosen AI (Gemini, Claude or OpenAI) to describe every sticker it hasn't described yet,
-     * in the background ([DescribeJob], which keeps going when the app is closed): stickers
-     * without a description first. Its text is stored in
+     * Asks the chosen AI (Gemini, Claude or OpenAI) to describe the stickers without a description or,
+     * with [all], every sticker it hasn't described yet, in the background ([DescribeJob], which
+     * keeps going when the app is closed). Its text is stored in
      * its own field beside the description (never replacing it) so they can be compared; a sticker
      * without a description gets it as its description too. Stopping and starting again carries on.
      */
-    private fun describeAll(confirmed: Boolean = false) {
+    private fun describe(all: Boolean, confirmed: Boolean = false) {
         if (work != null || DescribeJob.work != null) return
         val p = Describer.provider(this)
         if (!Describer.ready(this)) {
@@ -245,9 +246,10 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
             return
         }
-        val todo = StickerStore.all(this).filter { it.textBy(p).isBlank() }.sortedBy { it.description.isNotBlank() }
-        if (todo.isEmpty()) { message = "${p.label} has described every sticker"; return }
-        if (p != Describer.Provider.GEMINI && !confirmed) { askDescribe = todo.size; return } // it costs money: ask first
+        val todo = Describer.todo(StickerStore.all(this), p, all)
+        if (todo.isEmpty()) { message = if (all) "${p.label} has described every sticker" else "Every sticker has a description"; return }
+        // It costs money, or takes more than the stickers without a description: ask first.
+        if ((all || p != Describer.Provider.GEMINI) && !confirmed) { askAll = all; askDescribe = todo.size; return }
         // So the progress notification shows (Android 13+); describing works either way.
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -393,7 +395,7 @@ class MainActivity : ComponentActivity() {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
-                                if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
+                                if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label} ($noGemini)") }, onClick = { menu = false; describe(all = true) })
                                 if (all.isNotEmpty()) DropdownMenuItem(text = { Text("Name several stickers") }, onClick = { menu = false; picked = emptySet() })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
@@ -464,7 +466,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Only while some sticker has no description at all; adding another AI's text to compare is in the ⋮ menu.
                 if (work == null && untagged > 0) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, ai.label) { describeAll() } }
+                    item(span = { GridItemSpan(maxLineSpan) }) { DescribeCard(untagged, ai.label) { describe(all = false) } }
                 }
                 if (all.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SetupCard(keyboardOn, all.isNotEmpty(), onAdd = { showAdd = true }, onHelp = { showHelp = true }) }
@@ -576,14 +578,17 @@ class MainActivity : ComponentActivity() {
             val m = Describer.priceOf(ai, id)
             AlertDialog(
                 onDismissRequest = { askDescribe = 0 },
-                title = { Text("Describe $askDescribe stickers with ${ai.label}?") },
+                title = { Text("Describe $askDescribe sticker${if (askDescribe == 1) "" else "s"} with ${ai.label}?") },
                 text = {
                     Text(
-                        (if (m != null) "Model: ${m.name}. Estimated cost: ${ClaudeDescriber.money(m.cost(askDescribe))}, charged to your ${ai.label} API account. "
-                        else "Model: $id. ") + "You can stop at any time; Describe carries on later. Change the model in Settings."
+                        (if (askAll) "These are all the stickers ${ai.label} hasn't described yet, also those that already have a description. " +
+                            "Your descriptions and names stay; ${ai.label}'s text is added beside them.\n\n" else "") +
+                        (if (ai == Describer.Provider.GEMINI) "A free key costs nothing, but Google limits how many stickers it describes in a day. "
+                        else if (m != null) "Model: ${m.name}. Estimated cost: ${ClaudeDescriber.money(m.cost(askDescribe))}, charged to your ${ai.label} API account. "
+                        else "Model: $id. ") + "You can stop at any time; starting again carries on from there. Change the model in Settings."
                     )
                 },
-                confirmButton = { TextButton(onClick = { askDescribe = 0; describeAll(confirmed = true) }) { Text("Describe") } },
+                confirmButton = { TextButton(onClick = { askDescribe = 0; describe(askAll, confirmed = true) }) { Text("Describe") } },
                 dismissButton = {
                     Row {
                         TextButton(onClick = { askDescribe = 0; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }) { Text("Settings") }

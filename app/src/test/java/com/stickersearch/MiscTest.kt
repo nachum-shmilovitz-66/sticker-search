@@ -169,4 +169,11 @@ class MiscTest {
     fun providerRefusesInsert() {
         provider().insert(Uri.parse("content://${StickerStore.AUTHORITY}/s/x.webp"), null)
     }
+
+    @Test fun filePickerOpensInDownload() {
+        val i = OpenFromDownload().createIntent(ApplicationProvider.getApplicationContext(), arrayOf("application/zip"))
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, i.action)
+        assertEquals("content://com.android.externalstorage.documents/document/primary%3ADownload",
+            i.getParcelableExtra<Uri>(android.provider.DocumentsContract.EXTRA_INITIAL_URI).toString())
+    }
 }

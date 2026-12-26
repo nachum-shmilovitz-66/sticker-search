@@ -181,4 +181,28 @@ class DescriberTest {
         Describer.setApiKey(ctx, "")
         Describer.describe(ctx, android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888))
     }
+
+    // ---- which stickers to describe (0.7.1) ----
+
+    private fun sticker(id: String, description: String = "", gemini: String = "", claude: String = "") = StickerStore.fromJson(
+        JSONObject().put("id", id).put("description", description).put("aiDescription", gemini).put("claudeDescription", claude)
+    )
+    private val library = listOf(
+        sticker("imported", description = "from a file"),
+        sticker("gemini", description = "text", gemini = "text"),
+        sticker("new"),
+        sticker("claude", description = "text", claude = "text"),
+        sticker("cleared", gemini = "text"),
+    )
+
+    @Test fun describeTakesOnlyStickersWithoutADescription() {
+        for (p in Describer.Provider.entries)
+            assertEquals(listOf("new", "cleared"), Describer.todo(library, p, all = false).map { it.id })
+        assertTrue(Describer.todo(library.take(2), Describer.Provider.GEMINI, all = false).isEmpty())
+    }
+
+    @Test fun describeAllTakesWhatThisAiHasNotDescribedNewOnesFirst() {
+        assertEquals(listOf("new", "imported", "claude"), Describer.todo(library, Describer.Provider.GEMINI, all = true).map { it.id })
+        assertEquals(listOf("new", "cleared", "imported", "gemini"), Describer.todo(library, Describer.Provider.CLAUDE, all = true).map { it.id })
+    }
 }
