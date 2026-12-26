@@ -300,4 +300,64 @@ class StickerStoreTest {
         assertTrue(s.file.matches(Regex("^[A-Za-z0-9-]+\\.(webp|png)$")))
         assertFalse(File(ctx.filesDir.parentFile, "evil.sh").exists())
     }
+
+    // ---- names given to several stickers (0.7.0) ----
+
+    @Test fun namesAreAddedToSeveralAndFoundBySearch() {
+        val a = StickerStore.add(ctx, bytes("a"), false, "webp", "first")!!
+        val b = StickerStore.add(ctx, bytes("b"), false, "webp", "")!!
+        val c = StickerStore.add(ctx, bytes("c"), false, "webp", "third")!!
+        assertEquals(2, StickerStore.addLabels(ctx, setOf(a.id, b.id, "gone"), listOf("Captain Flint", "סדרה")))
+        assertEquals("nothing new", 0, StickerStore.addLabels(ctx, setOf(a.id), listOf("captain flint")))
+        StickerStore.resetForTests()
+        assertEquals(setOf(a.id, b.id), StickerStore.search(ctx, "flint סדרה").map { it.id }.toSet())
+        assertEquals("with a word of the description", listOf(a.id), StickerStore.search(ctx, "first flint").map { it.id })
+        assertEquals("first", StickerStore.get(ctx, a.id)!!.description)
+        assertEquals("a name is not a description", "", StickerStore.get(ctx, b.id)!!.description)
+        assertTrue(StickerStore.get(ctx, c.id)!!.labels.isEmpty())
+    }
+
+    @Test fun descriptionsNeverRemoveNames() {
+        val s = StickerStore.add(ctx, bytes("a"), false, "webp", "old")!!
+        StickerStore.addLabels(ctx, setOf(s.id), listOf("Flint"))
+        StickerStore.setAiDescription(ctx, s.id, "from the AI")
+        StickerStore.setDescription(ctx, s.id, "typed")
+        StickerStore.applyDescriptions(ctx, mapOf(s.file to "from a file"), replace = true)
+        assertEquals(listOf("Flint"), StickerStore.get(ctx, s.id)!!.labels)
+    }
+
+    @Test fun namesCanBeTakenOffAndEdited() {
+        val a = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        val b = StickerStore.add(ctx, bytes("b"), false, "webp")!!
+        StickerStore.addLabels(ctx, setOf(a.id, b.id), listOf("Flint", "Silver"))
+        assertEquals(1, StickerStore.removeLabel(ctx, setOf(a.id), "flint"))
+        assertEquals(listOf("Silver"), StickerStore.get(ctx, a.id)!!.labels)
+        assertEquals("not picked, not changed", listOf("Flint", "Silver"), StickerStore.get(ctx, b.id)!!.labels)
+        StickerStore.setLabels(ctx, b.id, "Gunn, Silver")
+        assertEquals(listOf("Gunn", "Silver"), StickerStore.get(ctx, b.id)!!.labels)
+        StickerStore.setLabels(ctx, b.id, "")
+        assertTrue(StickerStore.get(ctx, b.id)!!.labels.isEmpty())
+    }
+
+    @Test fun copyingAndMergingKeepNames() {
+        StickerStore.addLinked(ctx, listOf(src("STK-1.webp"), src("STK-2.webp")))
+        val (one, two) = StickerStore.all(ctx)
+        StickerStore.addLabels(ctx, setOf(one.id), listOf("Flint"))
+        StickerStore.addLabels(ctx, setOf(two.id), listOf("Silver"))
+        StickerStore.copyLinked(ctx, one.id, bytes("same"), false, "webp")
+        assertEquals(listOf("Flint"), StickerStore.get(ctx, one.id)!!.labels)
+        assertEquals(StickerStore.CopyResult.MERGED, StickerStore.copyLinked(ctx, two.id, bytes("same"), false, "webp"))
+        assertEquals(listOf("Flint", "Silver"), StickerStore.all(ctx).single().labels)
+    }
+
+    @Test fun restoreJoinsNames() {
+        val mine = StickerStore.add(ctx, bytes("a"), false, "webp")!!
+        StickerStore.addLabels(ctx, setOf(mine.id), listOf("Flint"))
+        val saved = StickerStore.fromJson(JSONObject("""{"id":"x","file":"x.webp","labels":["flint","Silver","  ","Gunn, Ben"]}"""))
+        val new = StickerStore.fromJson(JSONObject("""{"id":"y","file":"y.webp","labels":["Pew"]}"""))
+        StickerStore.restore(ctx, listOf(StickerStore.Restored(saved, bytes("a"), ""), StickerStore.Restored(new, bytes("b"), ""))) { null }
+        assertEquals(listOf("Flint", "Silver", "Gunn Ben"), StickerStore.get(ctx, mine.id)!!.labels)
+        assertEquals(listOf("Pew"), StickerStore.all(ctx).first { it.id != mine.id }.labels)
+        assertTrue("an index from before 0.7.0", StickerStore.fromJson(JSONObject("""{"id":"z"}""")).labels.isEmpty())
+    }
 }

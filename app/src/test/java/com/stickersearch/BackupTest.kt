@@ -100,6 +100,28 @@ class BackupTest {
         assertTrue(!java.io.File(ctx.filesDir.parentFile, "escape.webp").exists())
     }
 
+    @Test(timeout = 20_000) fun hostileNamesInABackupAreCutAndCantBreakTheLibrary() {
+        fun entry(id: String, labels: Any) = JSONObject().put("id", id).put("file", "$id.webp").put("description", id).put("labels", labels)
+        val hostile = org.json.JSONArray().put("x".repeat(1_000_000)).put("a,b\",\"file\":\"../../evil").put("../../evil.sh").put("\u0000\n\u202e").put(JSONObject().put("k", 1)).put(JSONObject.NULL).put(7)
+        repeat(200_000) { hostile.put("n$it") }
+        val index = JSONObject().put("version", 1).put("stickers", org.json.JSONArray().put(entry("a", hostile)).put(entry("b", "not a list")).put(entry("c", JSONObject())))
+        val b = ByteArrayOutputStream()
+        ZipOutputStream(b).use { z ->
+            z.putNextEntry(ZipEntry("stickers.json")); z.write(index.toString().toByteArray()); z.closeEntry()
+            for (n in listOf("a", "b", "c")) { z.putNextEntry(ZipEntry("stickers/$n.webp")); z.write(bytes(n)); z.closeEntry() }
+        }
+        assertEquals(3, Backup.restore(ctx, ByteArrayInputStream(b.toByteArray())).added)
+        StickerStore.resetForTests()   // read back from the saved index
+        val all = StickerStore.all(ctx).associateBy { it.description }
+        assertEquals(setOf("a", "b", "c"), all.keys)
+        assertEquals(30, all["a"]!!.labels.size)
+        assertTrue(all["a"]!!.labels.all { it.length <= 60 && ',' !in it && '\n' !in it })
+        assertTrue(all["b"]!!.labels.isEmpty() && all["c"]!!.labels.isEmpty())
+        assertTrue(all.values.all { it.file.matches(Regex("^[A-Za-z0-9-]+\\.webp$")) })
+        assertTrue(java.io.File(ctx.filesDir, "stickers.json").length() < 20_000)
+        assertEquals(1, StickerStore.search(ctx, "evil sh").size)
+    }
+
     @Test fun skipsUnknownEntriesAndRejectsTooMany() {
         val b = ByteArrayOutputStream()
         ZipOutputStream(b).use { z ->

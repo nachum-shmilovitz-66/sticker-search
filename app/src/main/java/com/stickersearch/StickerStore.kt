@@ -28,6 +28,8 @@ data class Sticker(
     var claudeDescription: String = "",
     /** OpenAI's description, written on the phone. Kept beside the others, never replacing them. */
     var openaiDescription: String = "",
+    /** Names the person gave this sticker, such as a character or a series. No description ever replaces them. */
+    var labels: List<String> = emptyList(),
 ) {
     /** What [p] wrote for this sticker, or "". */
     fun textBy(p: Describer.Provider) = when (p) {
@@ -105,6 +107,7 @@ object StickerStore {
             if (twin.aiDescription.isBlank()) twin.aiDescription = s.aiDescription
             if (twin.claudeDescription.isBlank()) twin.claudeDescription = s.claudeDescription
             if (twin.openaiDescription.isBlank()) twin.openaiDescription = s.openaiDescription
+            twin.labels = Labels.merge(twin.labels, s.labels)
             twin.uses = maxOf(twin.uses, s.uses); twin.lastUsed = maxOf(twin.lastUsed, s.lastUsed)
             list.removeAt(i)
             save(ctx)
@@ -240,6 +243,7 @@ object StickerStore {
                 if (existing.aiDescription.isBlank() && b.aiDescription.isNotBlank()) existing.aiDescription = b.aiDescription
                 if (existing.claudeDescription.isBlank() && b.claudeDescription.isNotBlank()) existing.claudeDescription = b.claudeDescription
                 if (existing.openaiDescription.isBlank() && b.openaiDescription.isNotBlank()) existing.openaiDescription = b.openaiDescription
+                existing.labels = Labels.merge(existing.labels, b.labels)
                 existing.uses = maxOf(existing.uses, b.uses)
                 existing.lastUsed = maxOf(existing.lastUsed, b.lastUsed)
                 merged++
@@ -281,6 +285,7 @@ object StickerStore {
         aiDescription = o.optString("aiDescription"),
         claudeDescription = o.optString("claudeDescription"),
         openaiDescription = o.optString("openaiDescription"),
+        labels = o.optJSONArray("labels")?.let { a -> Labels.merge(emptyList(), (0 until a.length()).map { a.optString(it) }) }.orEmpty(),
     )
 
     @Synchronized
@@ -290,8 +295,8 @@ object StickerStore {
     fun get(ctx: Context, id: String): Sticker? = load(ctx).firstOrNull { it.id == id }
 
     /**
-     * Every word of the query must appear somewhere in the description (any order, partial
-     * words match). Most-used first, then newest. An empty query lists recently used.
+     * Every word of the query must appear somewhere in the descriptions or names (any order,
+     * partial words match). Most-used first, then newest. An empty query lists recently used.
      */
     @Synchronized
     fun search(ctx: Context, query: String): List<Sticker> {
@@ -301,7 +306,7 @@ object StickerStore {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription + " " + s.openaiDescription, words) }
+            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription + " " + s.openaiDescription + " " + s.labels.joinToString(" "), words) }
             .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
     }
 
@@ -325,6 +330,33 @@ object StickerStore {
     @Synchronized
     fun setDescription(ctx: Context, id: String, description: String) {
         load(ctx).firstOrNull { it.id == id }?.let { it.description = description.trim(); save(ctx) }
+    }
+
+    /** Replaces one sticker's names with the ones in [text], separated by commas. */
+    @Synchronized
+    fun setLabels(ctx: Context, id: String, text: String) {
+        val s = load(ctx).firstOrNull { it.id == id } ?: return
+        val new = Labels.parse(text)
+        if (new != s.labels) { s.labels = new; save(ctx) }
+    }
+
+    /** Adds [names] to every sticker in [ids], keeping the names they have. Returns how many stickers changed. */
+    fun addLabels(ctx: Context, ids: Set<String>, names: List<String>): Int = changeLabels(ctx, ids) { Labels.merge(it, names) }
+
+    /** Takes [name] off every sticker in [ids]. Returns how many stickers changed. */
+    fun removeLabel(ctx: Context, ids: Set<String>, name: String): Int =
+        changeLabels(ctx, ids) { old -> old.filterNot { Labels.same(it, name) } }
+
+    @Synchronized
+    private fun changeLabels(ctx: Context, ids: Set<String>, change: (List<String>) -> List<String>): Int {
+        var n = 0
+        for (s in load(ctx)) {
+            if (s.id !in ids) continue
+            val new = change(s.labels)
+            if (new != s.labels) { s.labels = new; n++ }
+        }
+        if (n > 0) save(ctx)
+        return n
     }
 
     /**
@@ -402,6 +434,7 @@ object StickerStore {
                 .put("aiDescription", s.aiDescription)
                 .put("claudeDescription", s.claudeDescription)
                 .put("openaiDescription", s.openaiDescription)
+            if (s.labels.isNotEmpty()) o.put("labels", JSONArray(s.labels))
             if (s.linked) o.put("sourceName", sourceName(s.source))
             arr.put(o)
         }

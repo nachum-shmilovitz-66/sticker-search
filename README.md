@@ -65,6 +65,10 @@ keyboard that searches it.
    text. Stopping, or hitting a rate limit, is fine: Describe carries on from where it stopped
    next time. **Settings → Export Gemini's / Claude's / OpenAI's descriptions** saves those texts in the
    same JSON format.
+   **Names**: hold a sticker, tap the others (or search and tap **Select all**), then **Add name** to give them all
+   a character's or a series' name. Search finds stickers by name. Names are kept apart from the descriptions, so
+   describing again never removes them, and backups include them. The app doesn't recognise who is in a sticker;
+   you give the names. To take one off, open **Add name** again and tap it, or edit the sticker.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
    to your usual keyboard right away.
@@ -75,7 +79,7 @@ letter types its digit, ?123 has numbers and symbols, delete repeats when held, 
 the top left returns to your usual keyboard, and the blue ↓ key hides the keys to show more
 stickers (tap the search bar to bring them back).
 
-Search: every typed word must appear in the description, in any order, partial words count.
+Search: every typed word must appear in the description or names, in any order, partial words count.
 Hebrew final letters match their regular forms. Most-used stickers come first.
 
 ### Send feedback (⋮ → Send feedback)
@@ -199,6 +203,7 @@ that APK attached.
 | `UpdateDownload.kt`, `ApkCheck.kt` | Downloads an update, checks it, and hands it to Android's installer |
 | `OpenAiDescriber.kt` | OpenAI client (Chat Completions over HTTPS) for writing descriptions |
 | `Backup.kt` | Backup/restore zip, description files |
+| `Labels.kt` | Names given to stickers: reading, joining, counting |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |
 | `tools/` | Scripts used once to match the owner's WhatsApp favourites from screenshots (needs adb, numpy) |
 

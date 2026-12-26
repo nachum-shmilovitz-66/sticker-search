@@ -11,7 +11,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -306,7 +313,7 @@ class MainActivity : ComponentActivity() {
 
     // ---- screen ----
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
     @Composable
     private fun LibraryScreen() {
         val v = version
@@ -320,6 +327,9 @@ class MainActivity : ComponentActivity() {
         var showFeedback by remember { mutableStateOf(false) }
         var feedbackShot by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
         var menu by remember { mutableStateOf(false) }
+        // Stickers picked to get a name; null when not picking. Searching again keeps the ones picked before.
+        var picked by remember { mutableStateOf<Set<String>?>(null) }
+        var naming by remember { mutableStateOf(false) }
         val snackbar = remember { SnackbarHostState() }
         val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) import(uris)
@@ -342,13 +352,26 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun open(s: Sticker) { picked = picked?.let { if (s.id in it) it - s.id else it + s.id } ?: run { editing = s; null } }
+        fun hold(s: Sticker) { picked = picked.orEmpty() + s.id }
+        BackHandler(picked != null) { picked = null }
+
         LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
         val scroll = TopAppBarDefaults.pinnedScrollBehavior()
         Scaffold(
             modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
             topBar = {
-                TopAppBar(
+                picked?.let { ids ->
+                    TopAppBar(
+                        title = { Text(if (ids.isEmpty()) "Tap stickers" else "${ids.size} selected") },
+                        navigationIcon = { IconButton(onClick = { picked = null }) { Icon(Icons.Filled.Clear, "Stop selecting") } },
+                        actions = {
+                            TextButton(onClick = { picked = ids + shown.map { it.id } }, enabled = shown.any { it.id !in ids }) { Text(if (shown.isEmpty()) "Select all" else "Select all ${shown.size}") }
+                        },
+                        scrollBehavior = scroll,
+                    )
+                } ?: TopAppBar(
                     title = {
                         Column {
                             Text("Sticker Search", fontWeight = FontWeight.SemiBold)
@@ -371,6 +394,7 @@ class MainActivity : ComponentActivity() {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label}") }, onClick = { menu = false; describeAll() })
+                                if (all.isNotEmpty()) DropdownMenuItem(text = { Text("Name several stickers") }, onClick = { menu = false; picked = emptySet() })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
                                     // The screen as it is now, before the dialog covers it (the menu is its own window).
@@ -394,7 +418,13 @@ class MainActivity : ComponentActivity() {
                 )
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
+                if (picked != null) {
+                    if (picked!!.isNotEmpty()) ExtendedFloatingActionButton(
+                        onClick = { naming = true },
+                        icon = { Icon(Icons.Filled.Create, null) },
+                        text = { Text("Add name") },
+                    )
+                } else ExtendedFloatingActionButton(
                     onClick = { showAdd = true },
                     icon = { Icon(Icons.Filled.Add, null) },
                     text = { Text("Add stickers") },
@@ -456,13 +486,15 @@ class MainActivity : ComponentActivity() {
                 }
                 if (listView) {
                     items(shown, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                        DescriptionRow(s, Modifier.animateItem()) { editing = s }
+                        DescriptionRow(s, picked?.contains(s.id) == true, Modifier.animateItem(), onHold = { hold(s) }) { open(s) }
                     }
                 } else items(shown, key = { it.id }) { s ->
                     StickerTile(
                         bitmap = rememberStickerThumb(s),
                         dot = s.description.isBlank(),
-                        modifier = Modifier.animateItem().clip(MaterialTheme.shapes.medium).clickable { editing = s },
+                        selected = picked?.contains(s.id) == true,
+                        modifier = Modifier.animateItem().clip(MaterialTheme.shapes.medium)
+                            .combinedClickable(onLongClickLabel = "Select", onLongClick = { hold(s) }) { open(s) },
                     )
                 }
                 if (shown.isEmpty() && all.isNotEmpty()) {
@@ -485,12 +517,29 @@ class MainActivity : ComponentActivity() {
             onSync = { showAdd = false; openPicker(newOnly = true) },
             onGallery = { showAdd = false; pickImages.launch(arrayOf("image/*")) },
         )
+        if (naming) picked?.let { ids ->
+            NameDialog(
+                stickers = all.filter { it.id in ids },
+                used = Labels.count(all).map { it.first },
+                onDismiss = { naming = false },
+                onRemove = { name ->
+                    val n = StickerStore.removeLabel(this, ids, name)
+                    version++; message = "Took \"$name\" off $n sticker${if (n == 1) "" else "s"}"
+                },
+                onAdd = { names ->
+                    val n = StickerStore.addLabels(this, ids, names)
+                    naming = false; picked = null; version++
+                    message = if (n == 0) "They already had that name" else "Named $n sticker${if (n == 1) "" else "s"}: ${names.joinToString(", ")}"
+                },
+            )
+        }
         editing?.let { s ->
             EditSheet(
                 s = s,
                 onDismiss = { editing = null },
-                onSave = { text, next ->
+                onSave = { text, names, next ->
                     StickerStore.setDescription(this, s.id, text)
+                    StickerStore.setLabels(this, s.id, names)
                     version++
                     editing = if (next) StickerStore.all(this)
                         .sortedByDescending { it.added }
@@ -662,18 +711,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /** List view: a sticker with its whole description (and Gemini's, if different), to read through and fix. */
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun DescriptionRow(s: Sticker, modifier: Modifier, onClick: () -> Unit) {
+    private fun DescriptionRow(s: Sticker, selected: Boolean, modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
         Row(
-            modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).heightIn(min = 72.dp).padding(vertical = 4.dp),
+            modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).combinedClickable(onLongClickLabel = "Select", onLongClick = onHold, onClick = onClick).heightIn(min = 72.dp).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StickerTile(bitmap = rememberStickerThumb(s, 160), modifier = Modifier.size(64.dp))
+            StickerTile(bitmap = rememberStickerThumb(s, 160), selected = selected, modifier = Modifier.size(64.dp))
             Spacer(Modifier.width(12.dp))
-            if (s.description.isBlank()) {
-                Text("No description · tap to add", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Reads version: the sticker object stays the same when its texts change.
+                val names = remember(version) { s.labels.joinToString(", ") }
+                if (names.isNotEmpty()) Text(names, style = MaterialTheme.typography.titleSmall)
+                if (s.description.isBlank()) {
+                    Text("No description · tap to add", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                } else {
                     Text(s.description, style = MaterialTheme.typography.bodyMedium)
                     for (p in Describer.Provider.entries) {
                         val t = s.textBy(p)
@@ -757,8 +810,9 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun EditSheet(s: Sticker, onDismiss: () -> Unit, onSave: (String, Boolean) -> Unit, onRemove: () -> Unit) {
+    private fun EditSheet(s: Sticker, onDismiss: () -> Unit, onSave: (String, String, Boolean) -> Unit, onRemove: () -> Unit) {
         var text by remember(s.id) { mutableStateOf(s.description) }
+        var names by remember(s.id) { mutableStateOf(s.labels.joinToString(", ")) }
         var confirm by remember { mutableStateOf(false) }
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(
@@ -774,6 +828,13 @@ class MainActivity : ComponentActivity() {
                     label = { Text("Description") },
                     supportingText = { Text("Words you'd search for, in Hebrew and English") },
                     minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = names,
+                    onValueChange = { names = it },
+                    label = { Text("Names") },
+                    supportingText = { Text("A character or a series, with commas between them") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val ai = remember { Describer.provider(this@MainActivity) }
@@ -816,9 +877,9 @@ class MainActivity : ComponentActivity() {
                         Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Remove")
                     }
                     Spacer(Modifier.weight(1f))
-                    OutlinedButton(onClick = { onSave(text, true) }) { Text("Save & next") }
+                    OutlinedButton(onClick = { onSave(text, names, true) }) { Text("Save & next") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onSave(text, false) }) { Text("Save") }
+                    Button(onClick = { onSave(text, names, false) }) { Text("Save") }
                 }
             }
         }
@@ -828,6 +889,49 @@ class MainActivity : ComponentActivity() {
             text = { Text("It's removed from Sticker Search only. It stays in WhatsApp.") },
             confirmButton = { TextButton(onClick = { confirm = false; onRemove() }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+
+    /** Adds one or more names to the picked [stickers]; [used] are the names given before, to tap instead of typing. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun NameDialog(
+        stickers: List<Sticker>, used: List<String>, onDismiss: () -> Unit, onRemove: (String) -> Unit, onAdd: (List<String>) -> Unit,
+    ) {
+        var text by remember { mutableStateOf("") }
+        var tapped by remember { mutableStateOf(emptyList<String>()) }
+        val names = Labels.merge(tapped, Labels.parse(text))
+        val on = Labels.count(stickers)
+        val offered = used.filter { u -> on.none { (name, n) -> n == stickers.size && Labels.same(name, u) } }.take(20)
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Name ${stickers.size} sticker${if (stickers.size == 1) "" else "s"}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("Name") },
+                        supportingText = { Text("A character or a series, with commas between them. Descriptions stay as they are.") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (offered.isNotEmpty()) {
+                        Text("Used before", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (u in offered) FilterChip(u in tapped, { tapped = if (u in tapped) tapped - u else tapped + u }, { Text(u) })
+                        }
+                    }
+                    if (on.isNotEmpty()) {
+                        Text("On these stickers · tap to take off", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((name, n) in on) FilterChip(false, { onRemove(name) }, { Text("$name · $n") },
+                                trailingIcon = { Icon(Icons.Filled.Clear, "Take off", Modifier.size(16.dp)) })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { onAdd(names) }, enabled = names.isNotEmpty()) { Text("Add") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         )
     }
 
@@ -841,6 +945,7 @@ class MainActivity : ComponentActivity() {
                     Text("1. In WhatsApp, tap the message box.")
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
+                    Text("To find a character or a series by name: in this app, hold a sticker, tap the others and tap Add name.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
                 }
             },

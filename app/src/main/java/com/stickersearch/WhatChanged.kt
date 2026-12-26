@@ -17,6 +17,10 @@ object WhatChanged {
      * version that remembers which one ran before: nobody can be shown an older one.
      */
     internal val VERSIONS = listOf(
+        Version("0.7.0", listOf(
+            "Name several stickers at once: hold one, tap the others or Select all, then Add name. Good for a character or a series.",
+            "The keyboard finds stickers by these names. A new AI description never removes them, and backups keep them.",
+        )),
         Version("0.6.4", listOf(
             "After an update, a card like this one shows once what changed since the version you had.",
             "Settings has a Theme choice: System, Light or Dark.",
