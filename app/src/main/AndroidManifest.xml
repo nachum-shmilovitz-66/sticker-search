@@ -60,6 +60,11 @@
             android:name=".PickerActivity"
             android:exported="false" />
 
+        <!-- Review the characters and series the AI found. -->
+        <activity
+            android:name=".ReviewActivity"
+            android:exported="false" />
+
         <!-- Keeps Describe all running when the app is in the background. -->
         <service
             android:name=".DescribeService"

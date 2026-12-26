@@ -13,7 +13,7 @@ import java.net.URL
 /**
  * Writes sticker descriptions with Google Gemini (free tier, the user's own API key from
  * aistudio.google.com), Claude ([ClaudeDescriber]) or OpenAI ([OpenAiDescriber]), each with the
- * user's own API key. Only the sticker image is sent, and only when the user asks.
+ * user's own API key. Only the sticker image and the prompt are sent, and only when the user asks.
  */
 typealias AiModel = ClaudeDescriber.Model
 
@@ -139,23 +139,28 @@ object Describer {
         else -> 12_500L                     // Flash: 5 a minute
     }
 
+    /** The image type: stickers go as PNG, a picture of several ([Recognizer]) as JPEG. */
+    fun mime(image: ByteArray): String = if (image.size > 1 && image[0] == 0xFF.toByte() && image[1] == 0xD8.toByte()) "image/jpeg" else "image/png"
+
     /** The JSON body for one image. */
-    fun requestBody(png: ByteArray): JSONObject = JSONObject().put(
+    fun requestBody(png: ByteArray, prompt: String = PROMPT): JSONObject = JSONObject().put(
         "contents", JSONArray().put(
             JSONObject().put(
                 "parts", JSONArray()
-                    .put(JSONObject().put("text", PROMPT))
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", Base64.encodeToString(png, Base64.NO_WRAP))))
+                    .put(JSONObject().put("text", prompt))
+                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime(png)).put("data", Base64.encodeToString(png, Base64.NO_WRAP))))
             )
         )
     ).put("generationConfig", JSONObject().put("temperature", 0.2))
 
     /** The description from Gemini's reply, or null if it has none. */
-    fun parseReply(body: String): String? {
+    fun parseReply(body: String): String? = parseText(body)?.let { clean(it) }
+
+    /** All the text in Gemini's reply, or null if it has none. */
+    fun parseText(body: String): String? {
         val parts = JSONObject(body).optJSONArray("candidates")?.optJSONObject(0)
             ?.optJSONObject("content")?.optJSONArray("parts") ?: return null
-        val text = (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }
-        return clean(text)
+        return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }.ifBlank { null }
     }
 
     /** One line, no quotes or markdown around it; null when nothing usable is left. */
@@ -177,16 +182,21 @@ object Describer {
     /** Describes one sticker image with the chosen provider. Blocking; call off the main thread. */
     fun describe(ctx: Context, image: Bitmap): String {
         val png = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return clean(ask(ctx, png, PROMPT)) ?: throw NoDescriptionException("${provider(ctx).label} sent no description")
+    }
+
+    /** What the chosen provider answers to [prompt] about [image]. [long]: about several stickers, so it needs more room. Blocking. */
+    fun ask(ctx: Context, image: ByteArray, prompt: String, long: Boolean = false): String {
         val p = provider(ctx)
-        if (p == Provider.GEMINI) return describeGemini(ctx, png)
+        if (p == Provider.GEMINI) return askGemini(ctx, image, prompt)
         val key = key(ctx, p)
         require(key.isNotEmpty()) { "No ${p.label} API key in Settings" }
         val model = chosenModel(ctx, p)
         require(validModel(model)) { "Model name can only have letters, digits, dots and dashes" }
-        return if (p == Provider.CLAUDE) ClaudeDescriber.describe(key, model, png) else OpenAiDescriber.describe(key, model, png)
+        return if (p == Provider.CLAUDE) ClaudeDescriber.ask(key, model, image, prompt, long) else OpenAiDescriber.ask(key, model, image, prompt, long)
     }
 
-    private fun describeGemini(ctx: Context, png: ByteArray): String {
+    private fun askGemini(ctx: Context, image: ByteArray, prompt: String): String {
         val key = apiKey(ctx)
         require(key.isNotEmpty()) { "No Gemini API key in Settings" }
         val model = model(ctx)
@@ -200,13 +210,13 @@ object Describer {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("x-goog-api-key", key) // a header, so the key never appears in a URL
-            conn.outputStream.use { it.write(requestBody(png).toString().toByteArray()) }
+            conn.outputStream.use { it.write(requestBody(image, prompt).toString().toByteArray()) }
             val code = conn.responseCode
             if (code !in 200..299) {
                 throw ApiException(code, parseError(conn.errorStream?.let { readCapped(it) }))
             }
             val body = readCapped(conn.inputStream) ?: throw IOException("Reply too big")
-            return parseReply(body) ?: throw NoDescriptionException("Gemini sent no description")
+            return parseText(body) ?: throw NoDescriptionException("Gemini sent no description")
         } finally {
             conn.disconnect()
         }

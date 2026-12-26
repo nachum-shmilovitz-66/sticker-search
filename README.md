@@ -56,7 +56,7 @@ keyboard that searches it.
    Every AI also has an **Other model name** field for a model that isn't listed. It keeps going when you
      leave the app or the screen turns off, with a progress notification that has a Stop button. A sticker the AI can't describe is skipped.
 
-   Only the sticker images are sent, to Google, Anthropic or OpenAI, and only when you tap Describe or
+   Describing sends only the sticker images, to Google, Anthropic or OpenAI, and only when you tap Describe or
    Suggest. The **Describe** card on the main screen shows only while some stickers have no
    description, and describes only those. **Describe all** (⋮ menu) also describes stickers that already have a
    description from elsewhere; it shows how many and asks first:
@@ -68,8 +68,17 @@ keyboard that searches it.
    same JSON format.
    **Names**: hold a sticker, tap the others (or search and tap **Select all**), then **Add name** to give them all
    a character's or a series' name. Search finds stickers by name. Names are kept apart from the descriptions, so
-   describing again never removes them, and backups include them. The app doesn't recognise who is in a sticker;
-   you give the names. To take one off, open **Add name** again and tap it, or edit the sticker.
+   describing again never removes them, and backups include them. To take one off, open **Add name** again and tap it,
+   or edit the sticker.
+   **Find characters and series** (⋮ menu): the AI chosen in Settings suggests the series, film or show and the
+   character for stickers without a name, from the caption, costume and setting, in Hebrew and English. It sends the
+   stickers nine to a picture, with the names you already gave and a few words from the descriptions of stickers that
+   have them. Nothing is added until you look at it: the **Review** card shows the suggestions by name; change them,
+   tap a sticker that doesn't belong, then **Add** or **Skip**. Real people are named only if the name is printed on
+   the sticker. In a small test with Claude, 37 stickers with a known character: Haiku found 17, Sonnet 27 and Opus 32, but
+   only 3, 10 and 21 without the names given before; one to four were wrong. The testers may have seen some of the
+   answers, so expect less. So name a few of each character first and use a stronger model.
+   Gemini and OpenAI haven't been measured.
 4. In a WhatsApp chat, switch to the Sticker Search keyboard, type a few letters, tap a sticker.
    It works only in WhatsApp and WhatsApp Business: opened in any other app, it switches back
    to your usual keyboard right away.

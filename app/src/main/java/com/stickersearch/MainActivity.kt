@@ -125,6 +125,9 @@ class MainActivity : ComponentActivity() {
     /** How many stickers the question before describing is about (0: no question), and whether it is about all of them. */
     private var askDescribe by mutableStateOf(0)
     private var askAll = false
+    /** The stickers the question before finding characters is about, or null; [findAgain]: the AI found nothing for them before. */
+    private var askFind by mutableStateOf<List<Sticker>?>(null)
+    private var findAgain = false
     /** A newer version to show a card for, or null. */
     private var update by mutableStateOf<String?>(null)
     /** Shows the green dot; unlike the card, Later doesn't hide it. */
@@ -181,7 +184,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Describe all runs on without the screen; follow its progress while the app is shown.
-        work = DescribeJob.work ?: work?.takeIf { !it.title.startsWith("Describing") }
+        work = DescribeJob.work ?: work?.takeIf { it.title == COPYING }
         DescribeJob.listener = { w, msg -> work = w; version++; if (msg != null) message = msg }
         DescribeJob.unseenMessage?.let { message = it; DescribeJob.unseenMessage = null }
     }
@@ -250,11 +253,29 @@ class MainActivity : ComponentActivity() {
         if (todo.isEmpty()) { message = if (all) "${p.label} has described every sticker" else "Every sticker has a description"; return }
         // It costs money, or takes more than the stickers without a description: ask first.
         if ((all || p != Describer.Provider.GEMINI) && !confirmed) { askAll = all; askDescribe = todo.size; return }
-        // So the progress notification shows (Android 13+); describing works either way.
+        askNotifications()
+        DescribeJob.start(this, p, todo)
+    }
+
+    /** So the progress notification shows (Android 13+); the AI's work goes on either way. */
+    private fun askNotifications() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        DescribeJob.start(this, p, todo)
+    }
+
+    /** Asks before finding the characters and series of the stickers without a name; the names wait for a review. */
+    private fun findCharacters() {
+        if (work != null || DescribeJob.work != null) return
+        if (!Describer.ready(this)) {
+            message = "Add your ${Describer.provider(this).label} API key in Settings first"
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
+        val new = Suggestions.todo(this)
+        findAgain = new.isEmpty()
+        val todo = new.ifEmpty { Suggestions.todo(this, again = true) }
+        if (todo.isEmpty()) message = "Every sticker has a name or a suggestion to review" else askFind = todo
     }
 
     /**
@@ -266,7 +287,7 @@ class MainActivity : ComponentActivity() {
         val todo = StickerStore.all(this).filter { it.linked }
         if (todo.isEmpty()) return
         stopWork.set(false)
-        work = Work("Copying into the app", 0, todo.size)
+        work = Work(COPYING, 0, todo.size)
         val app = applicationContext
         worker.execute {
             var copied = 0; var failed = 0; var n = 0
@@ -281,7 +302,7 @@ class MainActivity : ComponentActivity() {
                     copied++; Images.evict(s.source)
                 }
                 n++
-                if (n % 10 == 0 || n == todo.size) { val d = n; runOnUiThread { work = Work("Copying into the app", d, todo.size); version++ } }
+                if (n % 10 == 0 || n == todo.size) { val d = n; runOnUiThread { work = Work(COPYING, d, todo.size); version++ } }
             }
             val msg = "Copied $copied into the app" + if (failed > 0) " · $failed couldn't be read (gone from WhatsApp?)" else ""
             runOnUiThread { work = null; version++; message = msg }
@@ -342,6 +363,8 @@ class MainActivity : ComponentActivity() {
         val linkedCount = all.count { it.linked }
         val ai = remember(v) { Describer.provider(this) }
         val noGemini = all.count { it.textBy(ai).isBlank() }
+        val unnamed = all.count { it.labels.isEmpty() }
+        val toReview = remember(v) { Suggestions.all(this).size }
         var hideCopy by remember { mutableStateOf(false) }
         var confirmCopy by remember { mutableStateOf(false) }
         val shown = remember(v, query, filter) {
@@ -396,6 +419,7 @@ class MainActivity : ComponentActivity() {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (linkedCount > 0) DropdownMenuItem(text = { Text("Copy all into the app") }, onClick = { menu = false; confirmCopy = true })
                                 if (noGemini > 0) DropdownMenuItem(text = { Text("Describe all with ${ai.label} ($noGemini)") }, onClick = { menu = false; describe(all = true) })
+                                if (unnamed > 0) DropdownMenuItem(text = { Text("Find characters and series") }, onClick = { menu = false; findCharacters() })
                                 if (all.isNotEmpty()) DropdownMenuItem(text = { Text("Name several stickers") }, onClick = { menu = false; picked = emptySet() })
                                 DropdownMenuItem(text = { Text("Send feedback") }, onClick = {
                                     menu = false
@@ -460,6 +484,9 @@ class MainActivity : ComponentActivity() {
                 }
                 work?.let { w ->
                     item(span = { GridItemSpan(maxLineSpan) }) { WorkCard(w) { stopWork.set(true); DescribeJob.stop.set(true) } }
+                }
+                if (toReview > 0) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { ReviewCard(toReview) { startActivity(Intent(this@MainActivity, ReviewActivity::class.java)) } }
                 }
                 if (work == null && linkedCount > 0 && !hideCopy) {
                     item(span = { GridItemSpan(maxLineSpan) }) { CopyCard(linkedCount, onCopy = { confirmCopy = true }, onLater = { hideCopy = true }) }
@@ -597,6 +624,38 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
+        askFind?.let { todo ->
+            val ai = Describer.provider(this)
+            val id = Describer.chosenModel(this, ai)
+            val m = Describer.priceOf(ai, id)
+            AlertDialog(
+                onDismissRequest = { askFind = null },
+                title = { Text("Find characters in ${todo.size} sticker${if (todo.size == 1) "" else "s"}?") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (findAgain) Text("${ai.label} looked at these before and found no name. More names on other stickers, or a stronger model, can help.")
+                        Text(
+                            "${ai.label} looks for the series and the character in stickers without a name. You review the names before anything is added. " +
+                                "Real people are named only if the name is printed on the sticker."
+                        )
+                        Text("Sent to ${ai.label}: these stickers, the names you already gave, and a few words from the descriptions of stickers that have them.")
+                        Text(
+                            "Model: ${m?.name ?: id}. " +
+                                (if (ai == Describer.Provider.GEMINI) "A free key costs nothing, but Google limits the requests in a day; this takes ${Recognizer.sheets(todo.size)}."
+                                else if (m != null) "Estimated cost: ${ClaudeDescriber.money(Recognizer.cost(m, todo.size))}, charged to your ${ai.label} API account." else "")
+                        )
+                        if (Recognizer.isSmall(id)) Text("This is a small model and will miss many. A stronger one, chosen in Settings, finds more.")
+                    }
+                },
+                confirmButton = { TextButton(onClick = { askFind = null; askNotifications(); DescribeJob.find(this, ai, todo) }) { Text("Find") } },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { askFind = null; startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }) { Text("Settings") }
+                        TextButton(onClick = { askFind = null }) { Text("Cancel") }
+                    }
+                },
+            )
+        }
         if (confirmCopy) AlertDialog(
             onDismissRequest = { confirmCopy = false },
             title = { Text("Copy $linkedCount stickers into the app?") },
@@ -659,6 +718,25 @@ class MainActivity : ComponentActivity() {
                     Text("Write them with $ai (your own key)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(onClick = onDescribe) { Text("Describe") }
+            }
+        }
+    }
+
+    @Composable
+    private fun ReviewCard(count: Int, onReview: () -> Unit) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text("Names for $count sticker${if (count == 1) "" else "s"}", style = MaterialTheme.typography.titleSmall)
+                    Text("Characters and series the AI found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = onReview) { Text("Review") }
             }
         }
     }
@@ -950,7 +1028,7 @@ class MainActivity : ComponentActivity() {
                     Text("1. In WhatsApp, tap the message box.")
                     Text("2. Switch keyboards: tap the keyboard icon at the bottom right of the screen, or hold Gboard's space bar, and pick Sticker Search.")
                     Text("3. Type a word in Hebrew or English and tap a sticker to send it.")
-                    Text("To find a character or a series by name: in this app, hold a sticker, tap the others and tap Add name.")
+                    Text("To find a character or a series by name: in this app, hold a sticker, tap the others and tap Add name. Or let the AI suggest names: ⋮, Find characters and series.")
                     Text("To go back, tap the keyboard icon at the top left of Sticker Search, or hold its space bar.")
                 }
             },
@@ -978,7 +1056,7 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        "Your stickers and descriptions stay on this phone. The internet is used only to describe stickers with your own AI key, to send feedback you write, and to check GitHub for a new version when you open the app and once a day (you can turn that off in Settings).",
+                        "Your stickers and descriptions stay on this phone. The internet is used only to describe stickers and find their characters with your own AI key, to send feedback you write, and to check GitHub for a new version when you open the app and once a day (you can turn that off in Settings).",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1043,6 +1121,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+        private const val COPYING = "Copying into the app"
         private const val CHANGED = "changed"
         private const val SINCE = "since"
         const val REPO_URL = "https://github.com/nachum-shmilovitz-66/sticker-search"

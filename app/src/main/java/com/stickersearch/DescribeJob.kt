@@ -2,6 +2,7 @@ package com.stickersearch
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
 class Work(val title: String, val done: Int, val total: Int)
 
 /**
- * Describe all: asks the chosen AI to describe each sticker it hasn't described yet. Runs in
+ * Asks the chosen AI to describe stickers ([start]) or to find their characters and series ([find]). Runs in
  * its own threads, kept alive by [DescribeService] (a foreground service with a progress
  * notification) and a partial wake lock, so it carries on when the user leaves the app or the
  * screen turns off. Stopping and starting again carries on from where it stopped.
@@ -36,28 +37,73 @@ object DescribeJob {
     private val main = Handler(Looper.getMainLooper())
 
     fun start(ctx: Context, p: Describer.Provider, todo: List<Sticker>) {
-        if (work != null || todo.isEmpty()) return
         val app = ctx.applicationContext
+        launch(app, p, "Describing with ${p.label}", todo.map { listOf(it) }, { "${p.label} described $it stickers" }) { (s) ->
+            val bmp = Images.decode(StickerStore.imageSource(app, s), 512) ?: return@launch 0
+            StickerStore.setAiDescription(app, s.id, Describer.describe(app, bmp), provider = p)
+            1
+        }
+    }
+
+    /** Finds the characters and series of [todo], several stickers at a time; the names wait in [Suggestions]. */
+    fun find(ctx: Context, p: Describer.Provider, todo: List<Sticker>) {
+        val app = ctx.applicationContext
+        val all = StickerStore.all(app)
+        val prompt = Recognizer.prompt(Recognizer.known(all))
+        val used = Labels.count(all).map { it.first }
+        launch(app, p, "Finding characters with ${p.label}", todo.chunked(Recognizer.PER_SHEET), { "${p.label} looked at $it stickers" }) { part ->
+            look(app, part, used) { Describer.ask(app, it, prompt, long = true) }
+        }
+    }
+
+    /**
+     * One picture with the stickers of [part]: [ask] gets it and answers, and the names go to [Suggestions].
+     * Returns how many stickers were on it; those whose file can't be read aren't.
+     */
+    internal fun look(
+        app: Context, part: List<Sticker>, used: List<String>,
+        decode: (Sticker) -> Bitmap? = { Images.decode(StickerStore.imageSource(app, it), 512) }, ask: (ByteArray) -> String,
+    ): Int {
+        val seen = part.mapNotNull { s -> decode(s)?.let { s to it } }
+        if (seen.isEmpty()) return 0
+        val found = Recognizer.parse(ask(Recognizer.sheet(seen.map { it.second })), seen.size, used)
+            ?: throw Describer.NoDescriptionException("The AI sent no list")
+        Suggestions.put(app, seen.map { it.first.id }, found.map { Suggestions.Item(seen[it.index].first.id, it.names, it.sure, it.why) })
+        return seen.size
+    }
+
+    /**
+     * Runs [one] for each part of [parts] in the background. [one] returns how many of the part's stickers it did;
+     * the others count as skipped. [did] says it in words.
+     */
+    private fun launch(
+        app: Context, p: Describer.Provider, name: String, parts: List<List<Sticker>>, did: (Int) -> String, one: (List<Sticker>) -> Int,
+    ) {
+        if (work != null || parts.isEmpty()) return
         val n = Describer.parallel(app, p)
-        val title = if (n > 1) "Describing with ${p.label} · $n at a time" else "Describing with ${p.label}"
+        val title = if (n > 1) "$name · $n at a time" else name
+        val total = parts.sumOf { it.size }
         val pause = Describer.pauseMs(p, Describer.model(app))
         stop.set(false)
-        publish(app, Work(title, 0, todo.size), null)
+        publish(app, Work(title, 0, total), null)
         app.startForegroundService(Intent(app, DescribeService::class.java))
         Thread({
             val lock = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StickerSearch:describe")
             lock.acquire(TimeUnit.HOURS.toMillis(6))
             val msg = try {
-                run(app, p, todo, n, pause, title)
+                run(app, p, parts, n, pause, title, total, did, one)
             } finally {
                 if (lock.isHeld) lock.release()
             }
             publish(app, null, msg)
-        }, "describe-all").start()
+        }, "ai-job").start()
     }
 
-    private fun run(app: Context, p: Describer.Provider, todo: List<Sticker>, n: Int, pause: Long, title: String): String {
+    private fun run(
+        app: Context, p: Describer.Provider, parts: List<List<Sticker>>, n: Int, pause: Long, title: String, total: Int,
+        did: (Int) -> String, one: (List<Sticker>) -> Int,
+    ): String {
         val next = AtomicInteger(0)
         val done = AtomicInteger(0)
         val skipped = AtomicInteger(0)
@@ -72,20 +118,19 @@ object DescribeJob {
             pool.execute {
                 while (!halted()) {
                     val i = next.getAndIncrement()
-                    if (i >= todo.size) break
-                    val s = todo[i]
-                    val bmp = Images.decode(StickerStore.imageSource(app, s), 512)
-                    if (bmp == null) { skipped.incrementAndGet(); continue }
+                    if (i >= parts.size) break
+                    val part = parts[i]
                     var attempt = 0
                     while (!halted()) {
                         try {
-                            val d = Describer.describe(app, bmp)
-                            StickerStore.setAiDescription(app, s.id, d, provider = p)
-                            val c = done.incrementAndGet()
-                            publish(app, Work(title, maxOf(c, work?.done ?: 0), todo.size), null)
+                            val ok = one(part)
+                            skipped.addAndGet(part.size - ok)
+                            if (ok == 0) break
+                            val c = done.addAndGet(ok)
+                            publish(app, Work(title, maxOf(c, work?.done ?: 0), total), null)
                             break
                         } catch (e: Describer.NoDescriptionException) {
-                            skipped.incrementAndGet(); break // this sticker only: go on with the next
+                            skipped.addAndGet(part.size); break // these only: go on with the next
                         } catch (e: Describer.ApiException) {
                             // 429: rate limit. Wait and try again a few times.
                             if (e.code == 429 && attempt++ < 3) { nap(30_000L * attempt); continue }
@@ -108,8 +153,8 @@ object DescribeJob {
         pool.awaitTermination(1, TimeUnit.DAYS)
         val skip = if (skipped.get() > 0) " · ${skipped.get()} skipped" else ""
         return error.get()
-            ?: if (stop.get()) "Stopped: ${p.label} described ${done.get()} stickers$skip. Starting it again carries on from there."
-            else "${p.label} described ${done.get()} stickers$skip"
+            ?: if (stop.get()) "Stopped: ${did(done.get())}$skip. Starting it again carries on from there."
+            else did(done.get()) + skip
     }
 
     private fun publish(app: Context, w: Work?, msg: String?) {

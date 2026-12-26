@@ -200,15 +200,15 @@ class SettingsActivity : ComponentActivity() {
                     Describer.Provider.GEMINI ->
                         "Google Gemini has a free tier: create a free API key at aistudio.google.com and paste it here. " +
                             "Free keys allow about 500 stickers a day with Flash-Lite. When you tap Describe, each sticker image " +
-                            "is sent to Google; nothing else is sent, and nothing at all without a key."
+                            "is sent to Google. Find characters and series also sends the names you gave and words from your descriptions. Nothing is sent without a key."
                     Describer.Provider.CLAUDE ->
                         "Uses your own Claude API key from platform.claude.com (paid per use from your Console credits; " +
                             "a claude.ai subscription doesn't include it). When you tap Describe, each sticker image is sent to " +
-                            "Anthropic; nothing else is sent, and nothing at all without a key."
+                            "Anthropic. Find characters and series also sends the names you gave and words from your descriptions. Nothing is sent without a key."
                     Describer.Provider.OPENAI ->
                         "Uses your own OpenAI API key from platform.openai.com (paid per use from your API credits; " +
                             "a ChatGPT subscription doesn't include it). When you tap Describe, each sticker image is sent to " +
-                            "OpenAI; nothing else is sent, and nothing at all without a key."
+                            "OpenAI. Find characters and series also sends the names you gave and words from your descriptions. Nothing is sent without a key."
                 }
                 key(provider) {
                     Text(intro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))

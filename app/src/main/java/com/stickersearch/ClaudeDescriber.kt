@@ -69,25 +69,25 @@ object ClaudeDescriber {
         return client!!
     }
 
-    /** One description line for [png], or an exception. Blocking; call off the main thread. */
-    fun describe(key: String, model: String, png: ByteArray): String {
-        val image = BetaImageBlockParam.builder()
+    /** Claude's answer to [prompt] about [image], or an exception. Blocking; call off the main thread. */
+    fun ask(key: String, model: String, image: ByteArray, prompt: String, long: Boolean): String {
+        val block = BetaImageBlockParam.builder()
             .source(
                 BetaBase64ImageSource.builder()
-                    .mediaType(BetaBase64ImageSource.MediaType.IMAGE_PNG)
-                    .data(android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP))
+                    .mediaType(BetaBase64ImageSource.MediaType.of(Describer.mime(image)))
+                    .data(android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))
                     .build()
             )
             .build()
         val params = MessageCreateParams.builder()
             .model(model)
-            .maxTokens(4000L)
-            // A short, simple job: low effort keeps it quick and cheap.
-            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())
+            .maxTokens(if (long) 12_000L else 4000L)
+            // Describing is a short, simple job: low effort keeps it quick and cheap.
+            .outputConfig(BetaOutputConfig.builder().effort(if (long) BetaOutputConfig.Effort.MEDIUM else BetaOutputConfig.Effort.LOW).build())
             .addUserMessageOfContentBlockParams(
                 listOf(
-                    BetaContentBlockParam.ofImage(image),
-                    BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(Describer.PROMPT).build()),
+                    BetaContentBlockParam.ofImage(block),
+                    BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(prompt).build()),
                 )
             )
             .apply {
@@ -105,6 +105,6 @@ object ClaudeDescriber {
         }
         if (reply.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw Describer.NoDescriptionException("Claude declined this sticker")
         val text = reply.content().mapNotNull { b -> b.text().orElse(null)?.text() }.joinToString("")
-        return Describer.clean(text) ?: throw Describer.NoDescriptionException("Claude sent no description")
+        return text.ifBlank { null } ?: throw Describer.NoDescriptionException("Claude sent no description")
     }
 }
