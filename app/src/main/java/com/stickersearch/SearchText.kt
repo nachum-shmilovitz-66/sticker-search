@@ -30,9 +30,28 @@ object SearchText {
     fun words(query: String): List<String> = normalize(query).split(' ').filter { it.isNotEmpty() }
 
     /** Every word must appear somewhere in the description: any order, partial words count. */
-    fun matches(description: String, words: List<String>): Boolean {
-        if (words.isEmpty()) return true
+    fun matches(description: String, words: List<String>): Boolean = score(description, words) != null
+
+    /**
+     * How well a description matches, or null when a word is missing. Each word adds 2 when it is there
+     * as a whole word, 1 when a word begins with it, and 0 when it is only inside one (אמן in נאמן).
+     */
+    fun score(description: String, words: List<String>): Int? {
         val d = normalize(description)
-        return words.all { d.contains(it) }
+        return words.sumOf { wordScore(d, it) ?: return null }
+    }
+
+    private fun wordScore(d: String, word: String): Int? {
+        var best: Int? = null
+        var at = d.indexOf(word)
+        while (at >= 0) {
+            val end = at + word.length
+            val begins = at == 0 || !d[at - 1].isLetterOrDigit()
+            val ends = end == d.length || !d[end].isLetterOrDigit()
+            if (begins && ends) return 2
+            best = maxOf(best ?: 0, if (begins) 1 else 0)
+            at = d.indexOf(word, at + 1)
+        }
+        return best
     }
 }

@@ -296,7 +296,8 @@ object StickerStore {
 
     /**
      * Every word of the query must appear somewhere in the descriptions or names (any order,
-     * partial words match). Most-used first, then newest. An empty query lists recently used.
+     * partial words match). Whole words come before parts of words, then most-used, then newest. An empty
+     * query lists recently used.
      */
     @Synchronized
     fun search(ctx: Context, query: String): List<Sticker> {
@@ -306,8 +307,9 @@ object StickerStore {
             return list.sortedWith(compareByDescending<Sticker> { it.lastUsed }.thenByDescending { it.added })
         }
         return list
-            .filter { s -> SearchText.matches(s.description + " " + s.aiDescription + " " + s.claudeDescription + " " + s.openaiDescription + " " + s.labels.joinToString(" "), words) }
-            .sortedWith(compareByDescending<Sticker> { it.uses }.thenByDescending { it.added })
+            .mapNotNull { s -> SearchText.score(s.description + " " + s.aiDescription + " " + s.claudeDescription + " " + s.openaiDescription + " " + s.labels.joinToString(" "), words)?.let { s to it } }
+            .sortedWith(compareByDescending<Pair<Sticker, Int>> { it.second }.thenByDescending { it.first.uses }.thenByDescending { it.first.added })
+            .map { it.first }
     }
 
     fun normalize(s: String): String = SearchText.normalize(s)

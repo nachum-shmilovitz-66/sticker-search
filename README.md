@@ -90,7 +90,8 @@ the top left returns to your usual keyboard, and the blue ↓ key hides the keys
 stickers (tap the search bar to bring them back).
 
 Search: every typed word must appear in the description or names, in any order, partial words count.
-Hebrew final letters match their regular forms. Most-used stickers come first.
+Hebrew final letters match their regular forms. Stickers with the whole word come
+first, then words that begin with it, then parts of words; within each, the most used come first.
 
 ### Send feedback (⋮ → Send feedback)
 

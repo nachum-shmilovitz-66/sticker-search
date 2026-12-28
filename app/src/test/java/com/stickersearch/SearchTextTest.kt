@@ -50,4 +50,19 @@ class SearchTextTest {
 
     @Test fun quotesInDescriptionDontBlockMatch() =
         assertTrue(SearchText.matches("צה\"ל, soldier", SearchText.words("צהל")))
+
+    @Test fun wholeWordScoresAboveBeginningAboveInside() {
+        val w = SearchText.words("אמן")
+        assertEquals(2, SearchText.score("אמן ואמן, ברכה", w))
+        assertEquals(2, SearchText.score("נאמן, אמן!", w)) // the best place counts, not the first
+        assertEquals(1, SearchText.score("אמנות", w))
+        assertEquals(0, SearchText.score("אוהד נאמן", w))
+        assertEquals(null, SearchText.score("כדורגל", w))
+    }
+
+    @Test fun scoreAddsUpWordsAndNeedsThemAll() {
+        assertEquals(3, SearchText.score("good morning", SearchText.words("good morn")))
+        assertEquals(null, SearchText.score("good morning", SearchText.words("good night")))
+        assertEquals(0, SearchText.score("anything", emptyList()))
+    }
 }

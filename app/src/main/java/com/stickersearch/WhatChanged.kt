@@ -17,6 +17,9 @@ object WhatChanged {
      * version that remembers which one ran before: nobody can be shown an older one.
      */
     internal val VERSIONS = listOf(
+        Version("0.8.1", listOf(
+            "Search shows stickers with the whole word first. Stickers where it is only part of another word come last.",
+        )),
         Version("0.8.0", listOf(
             "New: Find characters and series, in the ⋮ menu. Your AI suggests names from captions, costumes and the names you already use.",
             "You review the names first: change them, take out wrong stickers, then add or skip.",

@@ -76,6 +76,23 @@ class StickerStoreTest {
         assertEquals(listOf(a.id, b.id), StickerStore.search(ctx, "cat").map { it.id })
     }
 
+    @Test fun wholeWordComesBeforeAMoreUsedPartialMatch() {
+        val whole = StickerStore.add(ctx, bytes("a"), false, "webp", "אמן ואמן, ברכה")!!
+        val part = StickerStore.add(ctx, bytes("b"), false, "webp", "אוהד נאמן")!!
+        val named = StickerStore.add(ctx, bytes("c"), false, "webp", "לב")!!
+        StickerStore.addLabels(ctx, setOf(named.id), listOf("אמן"))
+        repeat(3) { StickerStore.markUsed(ctx, part.id) }
+        StickerStore.markUsed(ctx, named.id)
+        assertEquals(listOf(named.id, whole.id, part.id), StickerStore.search(ctx, "אמן").map { it.id })
+    }
+
+    /** The keyboard searches on every letter, so odd text must neither fail nor take long. */
+    @Test(timeout = 5000) fun hostileSearchTextIsHandled() {
+        StickerStore.add(ctx, bytes("a"), false, "webp", "a".repeat(20_000))
+        listOf("a".repeat(5_000) + "b", ".*(a+)+$", "\u0000", "😀", "[", "%s").forEach { StickerStore.search(ctx, it) }
+        assertEquals(1, StickerStore.search(ctx, "a".repeat(100)).size)
+    }
+
     @Test fun emptySearchListsRecentlyUsedFirst() {
         val a = StickerStore.add(ctx, bytes("a"), false, "webp", "x")!!
         StickerStore.add(ctx, bytes("b"), false, "webp", "y")
