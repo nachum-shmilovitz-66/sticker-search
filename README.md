@@ -5,8 +5,6 @@
 An Android keyboard for finding your WhatsApp stickers by your own descriptions, in Hebrew and
 English, and sending them into a WhatsApp chat.
 
-![Library screen and keyboard](docs/screenshots.jpg)
-
 **Download:** the APK is attached to each [release](../../releases). **Plan:** see the
 [issues](../../issues) and [milestones](../../milestones).
 
@@ -216,7 +214,7 @@ that APK attached.
 | `Backup.kt` | Backup/restore zip, description files |
 | `Labels.kt` | Names given to stickers: reading, joining, counting |
 | `SearchText.kt` | Search matching (Hebrew final letters, punctuation) |
-| `tools/` | Scripts used once to match the owner's WhatsApp favourites from screenshots (needs adb, numpy) |
+| `tools/` | Scripts that match WhatsApp favourites from screenshots (needs adb, numpy) |
 
 ## Sending and WhatsApp
 
